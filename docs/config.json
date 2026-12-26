@@ -1,0 +1,43 @@
+{
+  "configVersion": 1,
+  "siteTitle": "赞美诗矢量歌谱",
+  "toc": {
+    "defaultBookId": 31,
+    "defaultLayoutMode": "grid",
+    "defaultOpenMode": "regular",
+    "enabledModes": [
+      "regular",
+      "big",
+      "projection"
+    ],
+    "hoverDelayMs": 450,
+    "mergeMultiTune": true
+  },
+  "viewer": {
+    "defaultReadingTheme": "light",
+    "defaultProjectionTheme": "projection",
+    "defaultShowChords": true,
+    "projectionShowChords": false,
+    "defaultFontScale": 1,
+    "autoHideControlsMs": 3000
+  },
+  "renderer": {
+    "presets": {
+      "regular": {
+        "pageWidth": 860,
+        "baseNoteSize": 23,
+        "baseLyricSize": 19.5
+      },
+      "big": {
+        "pageWidth": 860,
+        "baseNoteSize": 30,
+        "baseLyricSize": 27
+      },
+      "projection": {
+        "pageWidth": 1000,
+        "baseNoteSize": 40,
+        "baseLyricSize": 37
+      }
+    }
+  }
+}
