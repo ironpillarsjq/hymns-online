@@ -2,15 +2,21 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import JianpuRenderer from '@/components/JianpuRenderer.vue'
+import BitmapRenderer from '@/components/BitmapRenderer.vue'
 import PagePreviewBar from '@/components/PagePreviewBar.vue'
-import PageIndicator from '@/components/PageIndicator.vue'
-import NavControls from '@/components/NavControls.vue'
+import FullscreenButton from '@/components/FullscreenButton.vue'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
-import { loadManifest, getSongDsl } from '@/jianpu/scoreStore.js'
+import {
+  loadManifest,
+  getSongDsl,
+  songHasVector,
+  songHasBitmap,
+  getSongBitmapUrls,
+} from '@/jianpu/scoreStore.js'
 import { transposeKey } from '@/jianpu/transpose.js'
-import { DEFAULT_SITE_CONFIG, loadSiteConfig } from '@/config/siteConfig.js'
+import { DEFAULT_SITE_CONFIG, loadSiteConfig, VALID_MODES } from '@/config/siteConfig.js'
+import { useUserPrefs } from '@/config/userPrefs.js'
 
-const VIEWER_PREFS_KEY = 'hymns-online:viewer-prefs'
 const TUNE_SUFFIX_RE = /[（(](第[一二三四五六七八九十\d]+调|副调|另调)[）)]$/
 const CN_NUMS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
 const MODE_LABELS = {
@@ -29,6 +35,7 @@ function getTuneLabel(song, index, total) {
 const route = useRoute()
 const router = useRouter()
 const baseUrl = import.meta.env.BASE_URL
+const { userPrefs, initUserPrefs, updateUserPrefs } = useUserPrefs()
 
 const siteConfig = ref(DEFAULT_SITE_CONFIG)
 const prefsReady = ref(false)
@@ -37,100 +44,51 @@ const loading = ref(true)
 const error = ref('')
 const manifest = ref(null)
 const dsl = ref('')
+const bitmapUrls = ref([])
+const activeRenderKind = ref('vector') // 'vector' | 'bitmap'
 
-// Pagination & rendered SVG pages (1-based currentPage)
+// Pagination & rendered SVG/bitmap pages (1-based currentPage)
 const totalPages = ref(1)
 const currentPage = ref(1)
 const renderedPages = ref([])
 const rendererRef = ref(null)
+const bitmapRendererRef = ref(null)
 
-// Interactive controls
-const VALID_MODES = ['regular', 'big', 'projection']
-const initialMode = VALID_MODES.includes(String(route.query.mode))
-  ? String(route.query.mode)
-  : DEFAULT_SITE_CONFIG.toc.defaultOpenMode
-
-const mode = ref(initialMode) // 'regular' | 'big' | 'projection'
-const showChords = ref(DEFAULT_SITE_CONFIG.viewer.defaultShowChords)
-const transpose = ref(0)
-const fontScale = ref(DEFAULT_SITE_CONFIG.viewer.defaultFontScale)
-const activeVerse = ref(0)
-const readingTheme = ref(DEFAULT_SITE_CONFIG.viewer.defaultReadingTheme) // 'light' | 'sepia' | 'dark'
-const projectionTheme = ref(DEFAULT_SITE_CONFIG.viewer.defaultProjectionTheme) // 'projection' | 'light' | 'sepia' | 'dark'
-const theme = ref(
-  initialMode === 'projection'
-    ? DEFAULT_SITE_CONFIG.viewer.defaultProjectionTheme
-    : DEFAULT_SITE_CONFIG.viewer.defaultReadingTheme
+// Optional one-off mode override from route query (e.g. list quick-project button)
+const queryModeOverride = ref(
+  VALID_MODES.includes(String(route.query.mode)) ? String(route.query.mode) : null
 )
 
+// Global browser-persisted settings (locked in projection mode; editable on main page)
 const enabledModes = computed(() => siteConfig.value.toc.enabledModes)
+const mode = computed(() => {
+  const candidate = queryModeOverride.value || userPrefs.openMode
+  return enabledModes.value.includes(candidate) ? candidate : enabledModes.value[0]
+})
+const theme = computed(() => userPrefs.theme)
+const showChords = computed(() => userPrefs.showChords)
+const fontScale = computed(() => userPrefs.fontScale)
+const preferredHybridKind = computed(() => userPrefs.preferredFormat)
+const bitmapInvertInDark = computed(() => userPrefs.bitmapInvertInDark)
+
+// Song-specific reading helpers (reset per song; unavailable in projection mode)
+const transpose = ref(0)
+const activeVerse = ref(0)
 
 // Quick song-number jump popup
 const jumpOpen = ref(false)
 const jumpQuery = ref('')
 const jumpInputRef = ref(null)
 
-// Projection PPT-style chrome visibility & hints
-const controlsVisible = ref(true)
-const isHoveringControls = ref(false)
-const isEditingPage = ref(false)
+// Projection PPT-style blackout screen state & reading preview bar
 const previewVisible = ref(false)
-const exitHintVisible = ref(false)
-const exitHintDirection = ref('')
+const endBlackout = ref(false)
 
-let hideTimer = null
 let previewHideTimer = null
-let exitHintTimer = null
 let wheelDebounceTimer = null
 let touchStartX = 0
 let touchStartY = 0
 let loadSeq = 0
-
-function loadViewerPrefs(cfg) {
-  showChords.value = cfg.viewer.defaultShowChords
-  fontScale.value = cfg.viewer.defaultFontScale
-  readingTheme.value = cfg.viewer.defaultReadingTheme
-  projectionTheme.value = cfg.viewer.defaultProjectionTheme
-
-  try {
-    const raw = localStorage.getItem(VIEWER_PREFS_KEY)
-    if (!raw) return
-    const p = JSON.parse(raw)
-    if (p.configVersion !== cfg.configVersion) return
-    if (typeof p.showChords === 'boolean') showChords.value = p.showChords
-    if (typeof p.fontScale === 'number' && p.fontScale >= 0.75 && p.fontScale <= 1.6) {
-      fontScale.value = p.fontScale
-    }
-    if (['light', 'sepia', 'dark'].includes(p.readingTheme)) {
-      readingTheme.value = p.readingTheme
-    }
-    if (['light', 'sepia', 'dark', 'projection'].includes(p.projectionTheme)) {
-      projectionTheme.value = p.projectionTheme
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function saveViewerPrefs() {
-  if (!prefsReady.value) return
-  try {
-    localStorage.setItem(
-      VIEWER_PREFS_KEY,
-      JSON.stringify({
-        configVersion: siteConfig.value.configVersion,
-        showChords: showChords.value,
-        fontScale: fontScale.value,
-        readingTheme: readingTheme.value,
-        projectionTheme: projectionTheme.value,
-      })
-    )
-  } catch {
-    // ignore storage errors
-  }
-}
-
-watch([showChords, fontScale, readingTheme, projectionTheme], saveViewerPrefs)
 
 const songId = computed(() => Number(route.params.id))
 
@@ -200,74 +158,50 @@ const displayKey = computed(() => {
 })
 
 const isProjection = computed(() => mode.value === 'projection')
-
-function resetHideTimer() {
-  controlsVisible.value = true
-  clearTimeout(hideTimer)
-  if (!isProjection.value || isHoveringControls.value || isEditingPage.value || jumpOpen.value) {
-    return
-  }
-  hideTimer = setTimeout(() => {
-    controlsVisible.value = false
-  }, siteConfig.value.viewer.autoHideControlsMs)
-}
-
-function pauseHideTimer() {
-  isHoveringControls.value = true
-  controlsVisible.value = true
-  clearTimeout(hideTimer)
-}
-
-function resumeHideTimer() {
-  isHoveringControls.value = false
-  resetHideTimer()
-}
-
-function showExitHint(direction) {
-  clearTimeout(exitHintTimer)
-  exitHintDirection.value = direction
-  exitHintVisible.value = true
-  exitHintTimer = setTimeout(() => {
-    exitHintVisible.value = false
-    exitHintDirection.value = ''
-  }, 2000)
-}
-
-function clearExitHint() {
-  clearTimeout(exitHintTimer)
-  exitHintVisible.value = false
-  exitHintDirection.value = ''
-}
+const currentHasVector = computed(() => songHasVector(currentSong.value))
+const currentHasBitmap = computed(() => songHasBitmap(currentSong.value))
+const canSwitchFormat = computed(() => currentHasVector.value && currentHasBitmap.value)
+const isBitmapView = computed(() => activeRenderKind.value === 'bitmap')
 
 function setMode(nextMode) {
+  if (isProjection.value) return
   if (!enabledModes.value.includes(nextMode)) return
   if (mode.value === nextMode) return
-  mode.value = nextMode
+  queryModeOverride.value = null
+  updateUserPrefs({ openMode: nextMode })
+  endBlackout.value = false
   if (nextMode === 'projection') {
-    theme.value = projectionTheme.value
-    resetHideTimer()
-  } else {
-    theme.value = readingTheme.value
-    clearTimeout(hideTimer)
-    controlsVisible.value = true
-    clearExitHint()
+    previewVisible.value = false
+    transpose.value = 0
+    activeVerse.value = 0
   }
 }
 
 function setTheme(nextTheme) {
-  theme.value = nextTheme
-  if (isProjection.value) {
-    projectionTheme.value = nextTheme
-  } else if (nextTheme !== 'projection') {
-    readingTheme.value = nextTheme
-  }
+  if (isProjection.value) return
+  updateUserPrefs({ theme: nextTheme })
+}
+
+function toggleShowChords() {
+  if (isProjection.value) return
+  updateUserPrefs({ showChords: !showChords.value })
+}
+
+function toggleBitmapInvert() {
+  if (isProjection.value) return
+  updateUserPrefs({ bitmapInvertInDark: !bitmapInvertInDark.value })
+}
+
+function resetFontScale() {
+  if (isProjection.value) return
+  updateUserPrefs({ fontScale: siteConfig.value.viewer.defaultFontScale })
 }
 
 async function loadCurrentSong() {
   const seq = ++loadSeq
   loading.value = true
   error.value = ''
-  clearExitHint()
+  endBlackout.value = false
   try {
     if (!manifest.value) {
       manifest.value = await loadManifest(baseUrl)
@@ -275,30 +209,74 @@ async function loadCurrentSong() {
     if (seq !== loadSeq) return
     const meta = currentSong.value
     if (!meta) throw new Error(`未找到歌谱 #${songId.value}`)
-    document.title = `${meta.displayNo}. ${meta.title}`
-    const nextDsl = await getSongDsl(meta.id, meta.bookId, mode.value, baseUrl)
-    if (seq !== loadSeq) return
-    dsl.value = nextDsl
-    currentPage.value = 1
-    activeVerse.value = 0
+    document.title = `${meta.displayNo}. ${meta.title} - ${siteConfig.value.siteTitle}`
+
+    const hasVec = songHasVector(meta)
+    const hasBmp = songHasBitmap(meta)
+    bitmapUrls.value = hasBmp ? getSongBitmapUrls(meta, baseUrl) : []
+
+    let targetKind = 'vector'
+    if (hasVec && hasBmp) {
+      targetKind = preferredHybridKind.value
+    } else if (hasBmp) {
+      targetKind = 'bitmap'
+    }
+    activeRenderKind.value = targetKind
+
+    if (targetKind === 'bitmap') {
+      // Strictly on-demand: skip fetching vector JSON bundles for bitmap-only songs
+      dsl.value = ''
+      currentPage.value = 1
+      totalPages.value = Math.max(1, bitmapUrls.value.length)
+      renderedPages.value = bitmapUrls.value.map((url, idx) => ({
+        kind: 'bitmap',
+        url,
+        loaded: false,
+        pageNum: idx + 1,
+      }))
+      activeVerse.value = 0
+    } else {
+      const nextDsl = await getSongDsl(meta.id, meta.bookId, mode.value, baseUrl)
+      if (seq !== loadSeq) return
+      dsl.value = nextDsl
+      currentPage.value = 1
+      activeVerse.value = 0
+    }
   } catch (e) {
     if (seq !== loadSeq) return
     error.value = e.message || '加载失败'
   } finally {
     if (seq === loadSeq) {
       loading.value = false
-      resetHideTimer()
     }
+  }
+}
+
+async function switchRenderKind(kind) {
+  if (isProjection.value) return
+  if (!canSwitchFormat.value || activeRenderKind.value === kind) return
+  updateUserPrefs({ preferredFormat: kind })
+  activeRenderKind.value = kind
+  currentPage.value = 1
+  if (kind === 'vector' && !dsl.value && currentSong.value) {
+    await loadCurrentSong()
+  } else if (kind === 'bitmap') {
+    totalPages.value = Math.max(1, bitmapUrls.value.length)
+  }
+}
+
+function onBitmapReady(info) {
+  renderedPages.value = info.pages || []
+  totalPages.value = Math.max(1, info.totalPages || 1)
+  if (currentPage.value > totalPages.value) {
+    currentPage.value = 1
   }
 }
 
 watch(
   () => route.query.mode,
   (qMode) => {
-    const fallback = siteConfig.value.toc.defaultOpenMode
-    const candidate = VALID_MODES.includes(String(qMode)) ? String(qMode) : fallback
-    const next = enabledModes.value.includes(candidate) ? candidate : enabledModes.value[0]
-    setMode(next)
+    queryModeOverride.value = VALID_MODES.includes(String(qMode)) ? String(qMode) : null
   }
 )
 
@@ -320,66 +298,58 @@ function onRendered(info) {
 }
 
 function goBack() {
-  clearExitHint()
+  endBlackout.value = false
   router.push({ name: 'toc' })
 }
 
 function goSong(song) {
   if (!song) return
   transpose.value = 0
+  endBlackout.value = false
   router.push({
     name: 'score',
     params: { id: song.id },
-    query: mode.value !== siteConfig.value.toc.defaultOpenMode ? { mode: mode.value } : undefined,
+    query: queryModeOverride.value ? { mode: queryModeOverride.value } : undefined,
   })
 }
 
 function goPrevPage() {
-  if (currentPage.value <= 1) {
-    if (isProjection.value) showExitHint('prev')
+  if (isProjection.value && endBlackout.value) {
+    endBlackout.value = false
     return
   }
-  clearExitHint()
+  if (currentPage.value <= 1) {
+    if (isProjection.value) goBack()
+    return
+  }
   currentPage.value--
-  resetHideTimer()
 }
 
 function goNextPage() {
+  if (isProjection.value && endBlackout.value) {
+    goBack()
+    return
+  }
   if (currentPage.value >= totalPages.value) {
-    if (isProjection.value) showExitHint('next')
+    if (isProjection.value) {
+      endBlackout.value = true
+    }
     return
   }
-  clearExitHint()
   currentPage.value++
-  resetHideTimer()
-}
-
-function onNavPrev() {
-  if (exitHintVisible.value) {
-    clearExitHint()
-    goBack()
-    return
-  }
-  goPrevPage()
-}
-
-function onNavNext() {
-  if (exitHintVisible.value) {
-    clearExitHint()
-    goBack()
-    return
-  }
-  goNextPage()
 }
 
 function jumpToPage(pageNum) {
   const clamped = Math.max(1, Math.min(totalPages.value, pageNum))
   currentPage.value = clamped
-  clearExitHint()
+  endBlackout.value = false
   if (!isProjection.value) {
-    rendererRef.value?.scrollToPage(clamped)
+    if (isBitmapView.value) {
+      bitmapRendererRef.value?.scrollToPage(clamped)
+    } else {
+      rendererRef.value?.scrollToPage(clamped)
+    }
   }
-  resetHideTimer()
 }
 
 function onPreviewNavigate(pageNum) {
@@ -398,39 +368,19 @@ function cancelPreviewHideTimer() {
   clearTimeout(previewHideTimer)
 }
 
-function onEditStart() {
-  isEditingPage.value = true
-  controlsVisible.value = true
-  clearTimeout(hideTimer)
-}
-
-function onPageJump(pageNum) {
-  isEditingPage.value = false
-  jumpToPage(pageNum)
-}
-
-function onEditCancel() {
-  isEditingPage.value = false
-  resetHideTimer()
-}
-
 function shiftTranspose(delta) {
+  if (isProjection.value) return
   transpose.value = Math.max(-6, Math.min(6, transpose.value + delta))
 }
 
 function changeZoom(delta) {
-  fontScale.value = Math.max(0.75, Math.min(1.6, Number((fontScale.value + delta).toFixed(2))))
-}
-
-function printScore() {
-  window.print()
+  if (isProjection.value) return
+  updateUserPrefs({ fontScale: Number((fontScale.value + delta).toFixed(2)) })
 }
 
 function openQuickJump() {
   jumpOpen.value = true
   jumpQuery.value = ''
-  clearTimeout(hideTimer)
-  controlsVisible.value = true
   nextTick(() => {
     jumpInputRef.value?.focus()
   })
@@ -439,7 +389,6 @@ function openQuickJump() {
 function closeQuickJump() {
   jumpOpen.value = false
   jumpQuery.value = ''
-  resetHideTimer()
 }
 
 function submitQuickJump() {
@@ -472,18 +421,7 @@ function selectJumpMatch(song) {
 
 function onStageClick(e) {
   if (!isProjection.value || loading.value || error.value) return
-  if (
-    e.target.closest('.viewer-bar') ||
-    e.target.closest('.page-indicator') ||
-    e.target.closest('.nav-controls') ||
-    e.target.closest('.preview-bar') ||
-    e.target.closest('.quick-jump-modal')
-  ) {
-    return
-  }
-  if (exitHintVisible.value) {
-    clearExitHint()
-    goBack()
+  if (e.target.closest('.quick-jump-modal') || e.target.closest('.projection-back-btn')) {
     return
   }
   goNextPage()
@@ -491,11 +429,7 @@ function onStageClick(e) {
 
 function onWheelWindow(e) {
   if (!isProjection.value || loading.value) return
-  if (
-    e.target.closest('.viewer-bar') ||
-    e.target.closest('.preview-bar') ||
-    e.target.closest('.quick-jump-modal')
-  ) {
+  if (e.target.closest('.quick-jump-modal')) {
     return
   }
   e.preventDefault()
@@ -529,9 +463,7 @@ function onTouchEnd(e) {
 }
 
 function onMouseMove(e) {
-  if (isProjection.value) {
-    resetHideTimer()
-  }
+  if (isProjection.value) return
   if (window.innerWidth >= 800 && !loading.value && totalPages.value > 1 && e.clientX <= 28) {
     cancelPreviewHideTimer()
     previewVisible.value = true
@@ -557,7 +489,13 @@ function onKeydown(e) {
   }
 
   if (isProjection.value) {
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+    if (
+      e.key === 'ArrowRight' ||
+      e.key === 'ArrowDown' ||
+      e.key === 'PageDown' ||
+      e.key === ' ' ||
+      e.key === 'Enter'
+    ) {
       e.preventDefault()
       goNextPage()
       return
@@ -567,6 +505,8 @@ function onKeydown(e) {
       goPrevPage()
       return
     }
+    // Projection mode is strictly locked: disallow all config shortcuts
+    return
   }
 
   if (e.key === '1') {
@@ -585,8 +525,8 @@ function onKeydown(e) {
     changeZoom(-0.1)
   } else if (e.key === '=' || e.key === '+') {
     changeZoom(0.1)
-  } else if (e.key.toLowerCase() === 'c' && !isProjection.value && currentSong.value?.hasChords) {
-    showChords.value = !showChords.value
+  } else if (e.key.toLowerCase() === 'c' && currentSong.value?.hasChords) {
+    toggleShowChords()
   } else if (e.key.toLowerCase() === 'g') {
     e.preventDefault()
     openQuickJump()
@@ -602,18 +542,7 @@ onMounted(async () => {
 
   const cfg = await loadSiteConfig(baseUrl)
   siteConfig.value = cfg
-  loadViewerPrefs(cfg)
-
-  const qMode = String(route.query.mode || '')
-  const resolvedMode = VALID_MODES.includes(qMode)
-    ? qMode
-    : cfg.toc.defaultOpenMode
-  const finalMode = cfg.toc.enabledModes.includes(resolvedMode)
-    ? resolvedMode
-    : cfg.toc.enabledModes[0]
-
-  mode.value = finalMode
-  theme.value = finalMode === 'projection' ? projectionTheme.value : readingTheme.value
+  initUserPrefs(cfg)
   prefsReady.value = true
   await loadCurrentSong()
 })
@@ -624,9 +553,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('wheel', onWheelWindow)
   window.removeEventListener('touchstart', onTouchStart)
   window.removeEventListener('touchend', onTouchEnd)
-  clearTimeout(hideTimer)
   clearTimeout(previewHideTimer)
-  clearTimeout(exitHintTimer)
   clearTimeout(wheelDebounceTimer)
 })
 </script>
@@ -638,10 +565,8 @@ onBeforeUnmount(() => {
     @click="onStageClick"
   >
     <header
+      v-if="!isProjection"
       class="viewer-bar"
-      :class="{ floating: isProjection, hidden: isProjection && !controlsVisible }"
-      @mouseenter="pauseHideTimer"
-      @mouseleave="resumeHideTimer"
       @click.stop
     >
       <div class="bar-left">
@@ -676,7 +601,38 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div v-if="enabledModes.length > 1" class="seg-group" title="快捷键 1 / 2 / 3 切换模式">
+        <div v-if="canSwitchFormat" class="seg-group" title="切换矢量简谱 / 扫描位图">
+          <button
+            :class="['seg-btn', { active: !isBitmapView }]"
+            @click="switchRenderKind('vector')"
+          >
+            矢量
+          </button>
+          <button
+            :class="['seg-btn', { active: isBitmapView }]"
+            @click="switchRenderKind('bitmap')"
+          >
+            位图
+          </button>
+        </div>
+
+        <div v-if="isBitmapView" class="seg-group" title="切换阅读 / 全屏投影">
+          <button
+            :class="['seg-btn', { active: !isProjection }]"
+            @click="setMode(enabledModes.includes('regular') ? 'regular' : enabledModes[0])"
+          >
+            阅读
+          </button>
+          <button
+            v-if="enabledModes.includes('projection')"
+            :class="['seg-btn', { active: isProjection }]"
+            @click="setMode('projection')"
+          >
+            投影
+          </button>
+        </div>
+
+        <div v-else-if="enabledModes.length > 1" class="seg-group" title="快捷键 1 / 2 / 3 切换模式">
           <button
             v-for="m in enabledModes"
             :key="m"
@@ -688,15 +644,15 @@ onBeforeUnmount(() => {
         </div>
 
         <button
-          v-if="!isProjection && currentSong?.hasChords"
+          v-if="!isBitmapView && !isProjection && currentSong?.hasChords"
           :class="['pill-btn', { active: showChords }]"
-          @click="showChords = !showChords"
+          @click="toggleShowChords"
           title="切换和弦显示 (C)"
         >
           和弦 {{ showChords ? '开' : '关' }}
         </button>
 
-        <div class="seg-group" title="移调 ([ / ]，按 0 或点击调号复位)">
+        <div v-if="!isBitmapView" class="seg-group" title="移调 ([ / ]，按 0 或点击调号复位)">
           <button class="seg-btn" @click="shiftTranspose(-1)">♭</button>
           <span class="seg-val" @click="transpose = 0" title="点击复位原调">
             {{ displayKey ? `1=${displayKey}` : (transpose === 0 ? '原调' : `${transpose > 0 ? '+' : ''}${transpose}`) }}
@@ -704,14 +660,23 @@ onBeforeUnmount(() => {
           <button class="seg-btn" @click="shiftTranspose(1)">♯</button>
         </div>
 
-        <div class="seg-group" title="矢量缩放 (- / +，点击百分比复位)">
+        <div class="seg-group" title="缩放 (- / +，点击百分比复位)">
           <button class="seg-btn" @click="changeZoom(-0.1)">A-</button>
-          <span class="seg-val" @click="fontScale = 1.0" title="点击恢复 100%">{{ Math.round(fontScale * 100) }}%</span>
+          <span class="seg-val" @click="resetFontScale" title="点击恢复 100%">{{ Math.round(fontScale * 100) }}%</span>
           <button class="seg-btn" @click="changeZoom(0.1)">A+</button>
         </div>
 
+        <button
+          v-if="isBitmapView && (theme === 'dark' || theme === 'projection')"
+          :class="['pill-btn', { active: bitmapInvertInDark }]"
+          @click="toggleBitmapInvert"
+          title="深色模式下切换位图智能反色或原图"
+        >
+          {{ bitmapInvertInDark ? '暗色反色' : '原图显示' }}
+        </button>
+
         <select
-          v-if="currentSong && currentSong.verses > 1 && !isProjection"
+          v-if="!isBitmapView && currentSong && currentSong.verses > 1 && !isProjection"
           v-model.number="activeVerse"
           class="verse-select"
           title="高亮指定段歌词"
@@ -726,17 +691,34 @@ onBeforeUnmount(() => {
           <button :class="['seg-btn', { active: theme === 'dark' }]" @click="setTheme('dark')">夜</button>
           <button :class="['seg-btn', { active: theme === 'projection' }]" @click="setTheme('projection')">幕</button>
         </div>
-
-        <button
-          v-if="!isProjection"
-          class="pill-btn"
-          @click="printScore"
-          title="打印矢量歌谱 (Ctrl+P)"
-        >
-          打印
-        </button>
       </div>
     </header>
+
+    <!-- Subtle top-left back arrow button in projection mode -->
+    <button
+      v-if="isProjection && !endBlackout"
+      type="button"
+      class="projection-back-btn"
+      @click.stop="goBack"
+      title="返回目录 (Esc)"
+      aria-label="返回目录"
+    >
+      <svg
+        class="projection-back-icon"
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.9"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M19.5 12H5.5" />
+        <path d="M11.5 6L5.5 12l6 6" />
+      </svg>
+    </button>
 
     <main class="viewer-body" :class="{ 'projection-stage': isProjection }">
       <div v-if="loading" class="state-box">
@@ -749,14 +731,28 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-else>
+        <BitmapRenderer
+          v-if="isBitmapView"
+          ref="bitmapRendererRef"
+          :pages="bitmapUrls"
+          :song-title="currentSong?.title || ''"
+          :page-index="isProjection ? currentPage - 1 : -1"
+          :font-scale="fontScale"
+          :theme="theme"
+          :invert-in-dark="bitmapInvertInDark"
+          :fit-viewport="isProjection"
+          @ready="onBitmapReady"
+        />
+
         <JianpuRenderer
+          v-else
           ref="rendererRef"
           :dsl="dsl"
           :song-id="songId"
           :mode="mode"
           :page-index="isProjection ? currentPage - 1 : -1"
           :show-chords="showChords"
-          :projection-show-chords="siteConfig.viewer.projectionShowChords"
+          :projection-show-chords="showChords"
           :preset-overrides="siteConfig.renderer.presets"
           :transpose="transpose"
           :font-scale="fontScale"
@@ -781,9 +777,9 @@ onBeforeUnmount(() => {
       </template>
     </main>
 
-    <!-- Left-edge hover vector thumbnail preview bar (multi-page songs) -->
+    <!-- Left-edge hover vector thumbnail preview bar (reading modes only) -->
     <PagePreviewBar
-      v-if="!loading && !error && totalPages > 1"
+      v-if="!isProjection && !loading && !error && totalPages > 1"
       :pages="renderedPages"
       :current-page="currentPage"
       :visible="previewVisible"
@@ -792,37 +788,15 @@ onBeforeUnmount(() => {
       @mouseenter="cancelPreviewHideTimer"
     />
 
-    <!-- Projection mode bottom PPT controls -->
-    <template v-if="isProjection && !loading && !error">
-      <PageIndicator
-        :current-page="currentPage"
-        :total-pages="totalPages"
-        :visible="controlsVisible"
-        @editstart="onEditStart"
-        @jump-to="onPageJump"
-        @editcancel="onEditCancel"
-        @mouseenter="pauseHideTimer"
-        @mouseleave="resumeHideTimer"
-      />
+    <!-- Floating fullscreen toggle (reading modes only; removed in immersive projection) -->
+    <FullscreenButton v-if="!isProjection" />
 
-      <NavControls
-        :visible="controlsVisible"
-        :show-paging="totalPages > 1"
-        :prev-disabled="currentPage <= 1"
-        :next-disabled="currentPage >= totalPages"
-        @prev="onNavPrev"
-        @next="onNavNext"
-        @back="goBack"
-        @mouseenter="pauseHideTimer"
-        @mouseleave="resumeHideTimer"
-      />
-
-      <div v-if="exitHintVisible" class="exit-hint-overlay">
-        <div class="exit-hint-text">
-          {{ exitHintDirection === 'next' ? '已是最后一页，再次点击返回目录' : '已是第一页，再次点击返回目录' }}
-        </div>
-      </div>
-    </template>
+    <!-- PPT-style pure black screen after the final slide in projection mode -->
+    <div
+      v-if="isProjection && endBlackout && !loading && !error"
+      class="blackout-screen"
+      aria-label="放映结束黑屏，点击返回目录"
+    />
 
     <!-- Quick song-number jump modal -->
     <div v-if="jumpOpen" class="quick-jump-backdrop" @click="closeQuickJump">
@@ -893,12 +867,13 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 10px;
   padding: 10px 18px;
-  background: rgba(255, 255, 255, 0.94);
-  border-bottom: 1px solid #dfe4ec;
-  backdrop-filter: blur(10px);
+  background: rgba(246, 250, 255, 0.72);
+  border-bottom: 1px solid rgba(203, 219, 240, 0.75);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
   z-index: 25;
   flex-shrink: 0;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition: opacity 0.25s ease, transform 0.25s ease, background 0.2s ease;
 }
 
 .viewer-bar.floating {
@@ -914,15 +889,19 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.theme-dark .viewer-bar,
+.theme-dark .viewer-bar {
+  background: rgba(13, 18, 28, 0.72);
+  border-bottom-color: rgba(56, 75, 108, 0.5);
+}
+
 .theme-projection .viewer-bar {
-  background: rgba(16, 21, 30, 0.92);
-  border-bottom-color: #273041;
+  background: rgba(10, 13, 20, 0.74);
+  border-bottom-color: rgba(255, 209, 102, 0.18);
 }
 
 .theme-sepia .viewer-bar {
-  background: rgba(250, 246, 238, 0.94);
-  border-bottom-color: #dfd4c0;
+  background: rgba(244, 237, 224, 0.74);
+  border-bottom-color: rgba(210, 192, 162, 0.75);
 }
 
 .bar-left {
@@ -943,7 +922,7 @@ onBeforeUnmount(() => {
 
 .badge-no {
   border: none;
-  background: #2b5ea7;
+  background: var(--color-primary);
   color: #ffffff;
   padding: 2px 9px;
   border-radius: 99px;
@@ -955,7 +934,11 @@ onBeforeUnmount(() => {
 }
 
 .badge-no:hover {
-  background: #214a86;
+  background: var(--color-primary-hover);
+}
+
+.theme-projection .badge-no {
+  color: #141820;
 }
 
 .heading-title {
@@ -1018,9 +1001,14 @@ onBeforeUnmount(() => {
 
 .seg-btn.active,
 .pill-btn.active {
-  background: #2b5ea7;
+  background: var(--color-primary);
   color: #ffffff;
-  border-color: #2b5ea7;
+  border-color: var(--color-primary);
+}
+
+.theme-projection .seg-btn.active,
+.theme-projection .pill-btn.active {
+  color: #141820;
 }
 
 .seg-val {
@@ -1063,6 +1051,97 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
+.projection-back-btn {
+  position: fixed;
+  top: 18px;
+  left: 18px;
+  z-index: 35;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(255, 255, 255, 0.52);
+  color: rgba(100, 116, 139, 0.56);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 0.22s ease,
+    border-color 0.22s ease,
+    color 0.22s ease,
+    box-shadow 0.22s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.projection-back-icon {
+  display: block;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.projection-back-btn:hover {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #334155;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
+}
+
+.projection-back-btn:hover .projection-back-icon {
+  transform: translateX(-2px);
+}
+
+.projection-back-btn:active {
+  transform: scale(0.94);
+}
+
+.projection-back-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.28);
+}
+
+.theme-sepia .projection-back-btn {
+  background: rgba(255, 251, 242, 0.48);
+  border-color: rgba(158, 138, 110, 0.24);
+  color: rgba(122, 104, 82, 0.55);
+}
+
+.theme-sepia .projection-back-btn:hover {
+  background: rgba(255, 251, 242, 0.92);
+  border-color: rgba(142, 118, 86, 0.42);
+  color: #4b3b29;
+  box-shadow: 0 6px 18px rgba(75, 59, 41, 0.1);
+}
+
+.theme-dark .projection-back-btn,
+.theme-projection .projection-back-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.11);
+  color: rgba(226, 234, 245, 0.42);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+
+.theme-dark .projection-back-btn:hover,
+.theme-projection .projection-back-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: rgba(248, 250, 252, 0.92);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+
+@media (max-width: 640px) {
+  .projection-back-btn {
+    top: 12px;
+    left: 12px;
+    width: 38px;
+    height: 38px;
+  }
+}
+
 .song-nav-footer {
   width: 100%;
   max-width: 960px;
@@ -1087,37 +1166,12 @@ onBeforeUnmount(() => {
   color: var(--color-error);
 }
 
-.exit-hint-overlay {
+.blackout-screen {
   position: fixed;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 40;
-  pointer-events: none;
-}
-
-.exit-hint-text {
-  background: rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  padding: 14px 28px;
-  border-radius: 10px;
-  font-size: 1.05rem;
-  font-weight: 500;
-  animation: fadeIn 0.2s ease-out;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
+  z-index: 45;
+  background: #000000;
+  cursor: pointer;
 }
 
 .quick-jump-backdrop {
@@ -1143,6 +1197,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.theme-sepia .quick-jump-modal {
+  background: #fcf8ef;
+  color: #3b2d1f;
+  border: 1px solid #dfd2ba;
 }
 
 .theme-dark .quick-jump-modal,
@@ -1241,8 +1301,9 @@ onBeforeUnmount(() => {
   }
 
   .viewer-bar,
+  .projection-back-btn,
   .song-nav-footer,
-  .exit-hint-overlay,
+  .blackout-screen,
   .quick-jump-backdrop {
     display: none !important;
   }

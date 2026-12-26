@@ -7,6 +7,7 @@
  */
 
 import { transposeKey, transposeChord, formatPitchDisplay } from './transpose.js'
+import { renderProjectionScoreToSvg } from './projectionLayout.js'
 
 const MODE_PRESETS = {
   regular: {
@@ -40,15 +41,15 @@ const MODE_PRESETS = {
     minFitScale: 0.68,
   },
   projection: {
-    pageWidth: 1000,
+    pageWidth: 1280,
     paddingX: 30,
-    paddingTop: 20,
-    paddingBottom: 24,
-    baseNoteSize: 40,
-    baseLyricSize: 37,
-    baseChordSize: 21,
-    baseMetaSize: 24,
-    systemGap: 18,
+    paddingTop: 14,
+    paddingBottom: 16,
+    baseNoteSize: 54,
+    baseLyricSize: 50,
+    baseChordSize: 26,
+    baseMetaSize: 28,
+    systemGap: 16,
     compactHeader: true,
     lyricWeight: 600,
     noteWeight: 700,
@@ -176,6 +177,16 @@ function measureTextWidth(str, fontSize) {
 export function renderScoreToSvg(scoreIR, userOpts = {}) {
   const opts = { ...DEFAULT_OPTIONS, ...userOpts }
   const totalPages = scoreIR.pages.length
+
+  // Dedicated song-level uniform layout engine for projection mode
+  if (opts.mode === 'projection') {
+    const basePreset = MODE_PRESETS.projection
+    const modeOverride = opts.presetOverrides?.projection
+    const preset = modeOverride ? { ...basePreset, ...modeOverride } : basePreset
+    const theme = THEMES[opts.theme] || THEMES.projection
+    return renderProjectionScoreToSvg(scoreIR, opts, preset, theme)
+  }
+
   const singleMode = opts.pageIndex >= 0 && opts.pageIndex < totalPages
   const targetIndices = singleMode ? [opts.pageIndex] : scoreIR.pages.map((_, i) => i)
 

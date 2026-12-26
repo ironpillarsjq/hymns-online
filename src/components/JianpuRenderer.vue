@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { parseScore } from '@/jianpu/parser.js'
+import { parseScoreByMode } from '@/jianpu/parsers/index.js'
 import { renderScoreToSvg } from '@/jianpu/svgRenderer.js'
 
 const props = defineProps({
@@ -25,7 +25,7 @@ const containerRef = ref(null)
 
 const scoreIR = computed(() => {
   if (!props.dsl) return null
-  return parseScore(props.dsl, { id: props.songId })
+  return parseScoreByMode(props.mode, props.dsl, { id: props.songId })
 })
 
 watch(
@@ -136,7 +136,8 @@ defineExpose({ scrollToPage })
 }
 
 .jianpu-renderer.fit-viewport .jianpu-page-card {
-  max-width: min(1280px, 100%);
+  width: 100%;
+  max-width: 100%;
   height: 100%;
   border-radius: 8px;
   box-shadow: none;

@@ -1,6 +1,6 @@
 # `pu.db` 简谱 DSL 语法规范与解析设计
 
-本文档基于对 `pu.db` 全部 3,567 条记录（`regular` / `big` / `projection` 各 1,189 首）的全量扫描总结而成，作为前端解析器 `src/jianpu/parser.js` 与渲染引擎 `src/jianpu/svgRenderer.js` 的唯一真相来源。
+本文档基于对 `pu.db` 全部 3,567 条记录（`regular` / `big` / `projection` 各 1,189 首）的全量扫描总结而成，作为三个独立模式解析器（`src/jianpu/parsers/regularParser.js`、`bigParser.js`、`projectionParser.js`）与渲染引擎 `src/jianpu/svgRenderer.js` 的规范参考。
 
 ---
 

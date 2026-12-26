@@ -50,7 +50,16 @@ function onThumbnailClick(pageNum) {
         @click="onThumbnailClick(idx + 1)"
         :title="`跳转到第 ${idx + 1} 页`"
       >
-        <div class="thumbnail__svg" v-html="page.svg" />
+        <div v-if="page.kind === 'bitmap'" class="thumbnail__bmp">
+          <img
+            v-if="page.loaded"
+            :src="page.url"
+            :alt="`第 ${idx + 1} 页`"
+            class="thumbnail__img"
+          />
+          <div v-else class="thumbnail__placeholder">第 {{ idx + 1 }} 页</div>
+        </div>
+        <div v-else class="thumbnail__svg" v-html="page.svg" />
         <span class="thumbnail__label">{{ idx + 1 }}</span>
       </button>
     </div>
@@ -136,6 +145,31 @@ function onThumbnailClick(pageNum) {
   display: block;
   width: 100%;
   height: auto;
+}
+
+.thumbnail__bmp {
+  width: 100%;
+  background: #ffffff;
+  min-height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumbnail__img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.thumbnail__placeholder {
+  width: 100%;
+  padding: 24px 6px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  background: #f1f5f9;
 }
 
 .thumbnail__label {

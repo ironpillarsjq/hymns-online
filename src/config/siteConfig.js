@@ -10,7 +10,7 @@ export const VALID_READING_THEMES = ['light', 'sepia', 'dark']
 
 export const DEFAULT_SITE_CONFIG = Object.freeze({
   configVersion: 1,
-  siteTitle: '赞美诗矢量歌谱',
+  siteTitle: '诗幕',
   toc: {
     defaultBookId: 31,
     defaultLayoutMode: 'grid',
@@ -31,7 +31,7 @@ export const DEFAULT_SITE_CONFIG = Object.freeze({
     presets: {
       regular: { pageWidth: 860, baseNoteSize: 23, baseLyricSize: 19.5 },
       big: { pageWidth: 860, baseNoteSize: 30, baseLyricSize: 27 },
-      projection: { pageWidth: 1000, baseNoteSize: 40, baseLyricSize: 37 },
+      projection: { pageWidth: 1280, baseNoteSize: 54, baseLyricSize: 50 },
     },
   },
 })

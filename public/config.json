@@ -1,10 +1,10 @@
 {
-  "configVersion": 1,
-  "siteTitle": "赞美诗矢量歌谱",
+  "configVersion": 5,
+  "siteTitle": "诗幕",
   "toc": {
-    "defaultBookId": 31,
+    "defaultBookId": 33,
     "defaultLayoutMode": "grid",
-    "defaultOpenMode": "regular",
+    "defaultOpenMode": "projection",
     "enabledModes": [
       "regular",
       "big",
@@ -15,7 +15,7 @@
   },
   "viewer": {
     "defaultReadingTheme": "light",
-    "defaultProjectionTheme": "projection",
+    "defaultProjectionTheme": "light",
     "defaultShowChords": true,
     "projectionShowChords": false,
     "defaultFontScale": 1,
@@ -34,9 +34,9 @@
         "baseLyricSize": 27
       },
       "projection": {
-        "pageWidth": 1000,
-        "baseNoteSize": 40,
-        "baseLyricSize": 37
+        "pageWidth": 1280,
+        "baseNoteSize": 54,
+        "baseLyricSize": 50
       }
     }
   }
