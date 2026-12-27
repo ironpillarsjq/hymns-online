@@ -64,7 +64,8 @@ onUnmounted(() => {
 <template>
   <button
     v-if="fullscreenSupported"
-    class="fullscreen-btn"
+    type="button"
+    class="ui-btn-icon is-round is-glass fullscreen-btn"
     :class="{ visible }"
     @click="toggleFullscreen"
     @mouseenter="onButtonMouseEnter"
@@ -112,31 +113,23 @@ onUnmounted(() => {
   top: 14px;
   left: 50%;
   transform: translateX(-50%);
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: rgba(43, 94, 167, 0.9);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  cursor: pointer;
+  width: 42px;
+  height: 42px;
   z-index: 9999;
   opacity: 0;
-  transition: opacity 0.25s ease, background 0.2s ease, transform 0.2s ease;
   pointer-events: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  transition:
+    opacity 0.25s ease,
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
 }
 
 .fullscreen-btn.visible {
   opacity: 1;
   pointer-events: auto;
-}
-
-.fullscreen-btn:hover {
-  background: #214a86;
 }
 
 @media print {

@@ -2,8 +2,10 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
+import UiSelect from '@/components/UiSelect.vue'
 import { loadManifest } from '@/jianpu/scoreStore.js'
 import { DEFAULT_SITE_CONFIG, loadSiteConfig } from '@/config/siteConfig.js'
+import { PRIMARY_THEME_LIST, EXTRA_THEME_LIST } from '@/config/themes.js'
 import { useUserPrefs } from '@/config/userPrefs.js'
 
 const TUNE_SUFFIX_RE = /[（(](第[一二三四五六七八九十\d]+调|副调|另调)[）)]$/
@@ -13,12 +15,14 @@ const MODE_LABELS = {
   big: '大字',
   projection: '投影',
 }
-const THEME_OPTIONS = [
-  { id: 'light', label: '白', swatch: '#ffffff', border: '#cbd5e1' },
-  { id: 'sepia', label: '纸', swatch: '#f5ebd6', border: '#d6c3a1' },
-  { id: 'dark', label: '夜', swatch: '#1a2232', border: '#3b4860' },
-  { id: 'projection', label: '幕', swatch: '#0e121a', border: '#ffd166' },
-]
+const EXTRA_THEME_OPTIONS = EXTRA_THEME_LIST.map((t) => ({
+  value: t.id,
+  label: t.label,
+  triggerLabel: t.label,
+  title: t.name,
+  swatch: t.swatch,
+  swatchBorder: t.swatchBorder,
+}))
 
 const router = useRouter()
 const {
@@ -35,6 +39,8 @@ const loading = ref(true)
 const error = ref('')
 
 const searchInputRef = ref(null)
+const bookSelectRef = ref(null)
+const extraThemeSelectRef = ref(null)
 const tocMainRef = ref(null)
 const mainHeaderRef = ref(null)
 const mainScrollRef = ref(null)
@@ -42,7 +48,6 @@ const mainContentOuterRef = ref(null)
 const mainContentRef = ref(null)
 const collapsedBarRef = ref(null)
 const searchQuery = ref('')
-const activeCategory = ref('')
 
 const activeBookId = computed({
   get: () => userPrefs.activeBookId,
@@ -94,12 +99,20 @@ const activeBlockKey = ref('')
 const highlightedBlockKey = ref('')
 const isScrolled = ref(false)
 const blockTocRailRef = ref(null)
-const railTouchOpen = ref(false)
+const railOpen = ref(false)
+let railReopenBlockedUntil = 0
+let railCollapsePoint = null
 let manualJumpLockUntil = 0
 let jumpHighlightTimer = null
 
 // Morphing right control capsule state & synced layout metrics
+const controlCapsuleRef = ref(null)
 const sidebarOpen = ref(false)
+const consoleLevel = ref('root') // 'root' | 'settings'
+let panelResetTimer = null
+let sidebarDismissOrigin = null
+const OUTSIDE_INTERACTIVE_SELECTOR =
+  '.toc-btn, .toc-list-item, .ui-modal-backdrop, .ui-modal, .ui-select-capsule, button, a, input, select, textarea, [role="button"]'
 const capsuleRight = ref(36)
 const capsuleClosedTop = ref(13)
 const capsuleClosedWidth = ref(86)
@@ -132,6 +145,12 @@ const tunePicker = ref(null) // { entry, variants, targetMode }
 
 function stripTuneSuffix(title) {
   return String(title || '').replace(TUNE_SUFFIX_RE, '').trim()
+}
+
+function hasDistinctVariantTitles(variants) {
+  if (!variants || variants.length <= 1) return false
+  const titles = new Set(variants.map((v) => stripTuneSuffix(v.title)).filter(Boolean))
+  return titles.size > 1
 }
 
 function getTuneLabel(song, index, total) {
@@ -174,11 +193,24 @@ function handleResetPrefs() {
   resetUserPrefs(siteConfig.value)
 }
 
+const isExtraThemeActive = computed(() =>
+  EXTRA_THEME_LIST.some((t) => t.id === globalTheme.value)
+)
+
+function openSettingsLayer() {
+  bookSelectRef.value?.close?.()
+  consoleLevel.value = 'settings'
+}
+
+function backToConsoleRoot() {
+  extraThemeSelectRef.value?.close?.()
+  consoleLevel.value = 'root'
+}
+
 watch(activeBookId, async () => {
-  activeCategory.value = ''
   clearHoverTooltip()
   closeTunePicker()
-  railTouchOpen.value = false
+  railOpen.value = false
   clearJumpHighlight()
   await nextTick()
   if (mainScrollRef.value) mainScrollRef.value.scrollTop = 0
@@ -186,7 +218,21 @@ watch(activeBookId, async () => {
   activeBlockKey.value = largeGroups.value[0]?.key || ''
 })
 
-watch([activeCategory, layoutMode, searchQuery], () => {
+watch(sidebarOpen, (open) => {
+  clearTimeout(panelResetTimer)
+  sidebarDismissOrigin = null
+  if (open) {
+    railOpen.value = false
+  } else {
+    bookSelectRef.value?.close?.()
+    extraThemeSelectRef.value?.close?.()
+    panelResetTimer = setTimeout(() => {
+      consoleLevel.value = 'root'
+    }, 340)
+  }
+})
+
+watch([layoutMode, searchQuery], () => {
   clearHoverTooltip()
 })
 
@@ -194,30 +240,12 @@ const activeBook = computed(
   () => manifest.value?.books?.find((b) => b.id === activeBookId.value) || null
 )
 
-// Count unique merged song numbers per book so e.g. 选本诗歌712 shows 712
-const bookUniqueCounts = computed(() => {
-  const map = new Map()
-  if (!manifest.value?.songs) return map
-  if (!mergeMultiTune.value) {
-    for (const s of manifest.value.songs) {
-      map.set(s.bookId, (map.get(s.bookId) || 0) + 1)
-    }
-    return map
-  }
-  const seenByBook = new Map()
-  for (const s of manifest.value.songs) {
-    let set = seenByBook.get(s.bookId)
-    if (!set) {
-      set = new Set()
-      seenByBook.set(s.bookId, set)
-    }
-    set.add(s.displayNo)
-  }
-  for (const [bid, set] of seenByBook.entries()) {
-    map.set(bid, set.size)
-  }
-  return map
-})
+const bookOptions = computed(() =>
+  (manifest.value?.books || []).map((book) => ({
+    value: book.id,
+    label: formatBookOption(book),
+  }))
+)
 
 // Merge songs in the active book that share the same displayNo (e.g. 第一调 / 第二调)
 const bookMergedEntries = computed(() => {
@@ -264,12 +292,18 @@ const bookMergedEntries = computed(() => {
   for (const entry of ordered) {
     if (entry.variants.length > 1) {
       entry.variants.sort((a, b) => {
+        const aMt = String(a.mt || '').trim().toLowerCase()
+        const bMt = String(b.mt || '').trim().toLowerCase()
+        if (aMt !== bMt) return aMt.localeCompare(bMt)
         const aSuffixed = TUNE_SUFFIX_RE.test(a.title) ? 1 : 0
         const bSuffixed = TUNE_SUFFIX_RE.test(b.title) ? 1 : 0
         if (aSuffixed !== bSuffixed) return aSuffixed - bSuffixed
         return a.id - b.id
       })
-      entry.title = stripTuneSuffix(entry.variants[0].title)
+      entry.hasDistinctTitles = hasDistinctVariantTitles(entry.variants)
+      entry.title = entry.hasDistinctTitles
+        ? entry.variants.map((v) => v.title).join(' / ')
+        : stripTuneSuffix(entry.variants[0].title)
       entry.firstLine = entry.variants[0].firstLine || entry.firstLine
     }
   }
@@ -283,28 +317,21 @@ function songMatchesQuery(s, q) {
     String(s.no) === q ||
     s.title.toLowerCase().includes(q) ||
     s.initial.toLowerCase() === q ||
-    (s.firstLine && s.firstLine.toLowerCase().includes(q)) ||
-    (s.category && s.category.toLowerCase().includes(q))
+    (s.firstLine && s.firstLine.toLowerCase().includes(q))
   )
 }
 
 const filteredEntries = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  const cat = activeCategory.value
   const result = []
 
   for (const entry of bookMergedEntries.value) {
-    const catMatched = cat
-      ? entry.variants.filter((v) => v.category === cat)
-      : entry.variants
-    if (!catMatched.length) continue
-
     if (!q) {
-      result.push({ ...entry, matchedVariants: catMatched })
+      result.push({ ...entry, matchedVariants: entry.variants })
       continue
     }
 
-    const qMatched = catMatched.filter((v) => songMatchesQuery(v, q))
+    const qMatched = entry.variants.filter((v) => songMatchesQuery(v, q))
     if (qMatched.length) {
       result.push({ ...entry, matchedVariants: qMatched })
     }
@@ -313,13 +340,10 @@ const filteredEntries = computed(() => {
   return result
 })
 
-const hasActiveFilter = computed(
-  () => Boolean(searchQuery.value.trim() || activeCategory.value)
-)
+const hasActiveFilter = computed(() => Boolean(searchQuery.value.trim()))
 
 const effectiveLayout = computed(() => {
   if (searchQuery.value.trim()) return 'list'
-  if (filteredEntries.value.length <= 30 && activeCategory.value) return 'list'
   return layoutMode.value
 })
 
@@ -370,10 +394,6 @@ const largeGroups = computed(() => {
   const list = filteredEntries.value
   if (!list.length) return []
 
-  if (activeCategory.value) {
-    return buildHundredBlocks(list, 'cat', false)
-  }
-
   const regularEntries = list.filter((e) => !e.isShort)
   const shortEntries = list.filter((e) => e.isShort)
   return [
@@ -411,23 +431,87 @@ function triggerBlockHighlight(blockKey) {
   }, 1150)
 }
 
-function onRailContainerClick() {
-  if (typeof window !== 'undefined' && window.matchMedia?.('(hover: none)').matches) {
-    if (!railTouchOpen.value) {
-      railTouchOpen.value = true
-    }
+function onRailMouseEnter() {
+  if (sidebarOpen.value) return
+  if (Date.now() < railReopenBlockedUntil) return
+  if (typeof window !== 'undefined' && window.matchMedia?.('(hover: hover)').matches) {
+    railCollapsePoint = null
+    railOpen.value = true
   }
 }
 
-function onDocumentPointerDown(e) {
-  if (!railTouchOpen.value) return
-  if (blockTocRailRef.value && !blockTocRailRef.value.contains(e.target)) {
-    railTouchOpen.value = false
+function onRailMouseMove(event) {
+  if (railOpen.value || sidebarOpen.value) return
+  if (Date.now() < railReopenBlockedUntil) return
+  if (typeof window === 'undefined' || !window.matchMedia?.('(hover: hover)').matches) return
+  if (railCollapsePoint) {
+    const moved = Math.hypot(
+      event.clientX - railCollapsePoint.x,
+      event.clientY - railCollapsePoint.y
+    )
+    if (moved < 6) return
+    railCollapsePoint = null
   }
+  railOpen.value = true
+}
+
+function onRailMouseLeave() {
+  railCollapsePoint = null
+  if (typeof window !== 'undefined' && window.matchMedia?.('(hover: hover)').matches) {
+    railOpen.value = false
+  }
+}
+
+function onRailContainerClick() {
+  if (sidebarOpen.value) return
+  if (!railOpen.value) {
+    railCollapsePoint = null
+    railReopenBlockedUntil = 0
+    railOpen.value = true
+  }
+}
+
+function isOutsideInteractiveTarget(target) {
+  return target instanceof Element && Boolean(target.closest(OUTSIDE_INTERACTIVE_SELECTOR))
+}
+
+function onDocumentPointerDown(e) {
+  if (railOpen.value && blockTocRailRef.value && !blockTocRailRef.value.contains(e.target)) {
+    railOpen.value = false
+  }
+
+  sidebarDismissOrigin = null
+  if (!sidebarOpen.value || tunePicker.value) return
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  if (controlCapsuleRef.value && controlCapsuleRef.value.contains(e.target)) return
+  if (isOutsideInteractiveTarget(e.target)) return
+
+  sidebarDismissOrigin = { x: e.clientX, y: e.clientY }
+}
+
+function onDocumentPointerUp(e) {
+  const origin = sidebarDismissOrigin
+  sidebarDismissOrigin = null
+  if (!origin || !sidebarOpen.value || tunePicker.value) return
+  if (controlCapsuleRef.value && controlCapsuleRef.value.contains(e.target)) return
+  if (isOutsideInteractiveTarget(e.target)) return
+  if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 8) return
+
+  sidebarOpen.value = false
+}
+
+function onDocumentPointerCancel() {
+  sidebarDismissOrigin = null
 }
 
 function onRailItemClick(blockKey, event) {
   event?.currentTarget?.blur?.()
+  railOpen.value = false
+  railReopenBlockedUntil = Date.now() + 340
+  railCollapsePoint =
+    event && typeof event.clientX === 'number'
+      ? { x: event.clientX, y: event.clientY }
+      : null
   scrollToBlock(blockKey, { closeSidebar: false })
 }
 
@@ -488,7 +572,7 @@ function syncLayoutObservers() {
 function scrollToBlock(blockKey, { closeSidebar = false } = {}) {
   activeBlockKey.value = blockKey
   clearHoverTooltip()
-  railTouchOpen.value = false
+  railOpen.value = false
   const container = mainScrollRef.value
   if (!container) return
   const target = container.querySelector(`[data-block-key="${blockKey}"]`)
@@ -572,11 +656,12 @@ function onMainScroll() {
 
 function clearFilters() {
   searchQuery.value = ''
-  activeCategory.value = ''
 }
 
-function selectBook(bookId) {
-  activeBookId.value = bookId
+function formatBookOption(book) {
+  if (book.format === 'bitmap') return `${book.name}（位图）`
+  if (book.format === 'hybrid') return `${book.name}（混合）`
+  return book.name
 }
 
 function openSong(song, overrideMode = null) {
@@ -602,6 +687,7 @@ function handleEntryClick(entry, overrideMode = null) {
   tunePicker.value = {
     entry,
     variants: candidates,
+    isMultiSong: hasDistinctVariantTitles(candidates),
     targetMode: overrideMode || null,
   }
 }
@@ -689,6 +775,7 @@ function onGlobalKeydown(e) {
     if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
       e.preventDefault()
       sidebarOpen.value = true
+      consoleLevel.value = 'root'
       nextTick(() => {
         searchInputRef.value?.focus()
         searchInputRef.value?.select()
@@ -697,6 +784,8 @@ function onGlobalKeydown(e) {
   } else if (e.key === 'Escape') {
     if (searchQuery.value) {
       searchQuery.value = ''
+    } else if (sidebarOpen.value && consoleLevel.value !== 'root') {
+      consoleLevel.value = 'root'
     } else if (sidebarOpen.value) {
       sidebarOpen.value = false
     }
@@ -726,6 +815,8 @@ onMounted(async () => {
   document.addEventListener('fullscreenchange', onFullscreenChange)
   document.addEventListener('webkitfullscreenchange', onFullscreenChange)
   document.addEventListener('pointerdown', onDocumentPointerDown)
+  document.addEventListener('pointerup', onDocumentPointerUp)
+  document.addEventListener('pointercancel', onDocumentPointerCancel)
   window.addEventListener('keydown', onGlobalKeydown)
   window.addEventListener('resize', measureLayoutMetrics)
 
@@ -760,6 +851,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   clearHoverTooltip()
   clearJumpHighlight()
+  clearTimeout(panelResetTimer)
   if (layoutObserver) {
     layoutObserver.disconnect()
     layoutObserver = null
@@ -767,6 +859,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   document.removeEventListener('webkitfullscreenchange', onFullscreenChange)
   document.removeEventListener('pointerdown', onDocumentPointerDown)
+  document.removeEventListener('pointerup', onDocumentPointerUp)
+  document.removeEventListener('pointercancel', onDocumentPointerCancel)
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('resize', measureLayoutMetrics)
 })
@@ -850,9 +944,9 @@ onBeforeUnmount(() => {
               ]"
             >
               <div v-if="filteredEntries.length === 0" class="empty-state">
-                <p>未找到匹配的诗歌，请在右侧控制台调整搜索或分类条件。</p>
-                <button type="button" class="reset-btn" @click="clearFilters">
-                  重置筛选
+                <p>未找到匹配的诗歌，请在右侧控制台调整搜索条件。</p>
+                <button type="button" class="ui-btn ui-btn-secondary" @click="clearFilters">
+                  清空搜索
                 </button>
               </div>
 
@@ -868,7 +962,11 @@ onBeforeUnmount(() => {
                   <div class="item-title">
                     {{ entry.title }}
                     <span v-if="entry.matchedVariants.length > 1" class="multi-tune-badge">
-                      {{ entry.matchedVariants.length }}个曲调
+                      {{
+                        entry.hasDistinctTitles
+                          ? `${entry.matchedVariants.length}首`
+                          : `${entry.matchedVariants.length}个曲调`
+                      }}
                     </span>
                   </div>
                   <div v-if="entry.firstLine" class="item-sub">{{ entry.firstLine }}</div>
@@ -879,14 +977,13 @@ onBeforeUnmount(() => {
                     class="meta-bitmap"
                   >位图</span>
                   <span v-if="entry.matchedVariants.some((v) => v.hasChords)" class="meta-chord">和弦</span>
-                  <span v-if="entry.category" class="meta-tag">{{ entry.category }}</span>
                   <span v-if="entry.matchedVariants.length === 1 && entry.matchedVariants[0].key" class="meta-key">
                     1={{ entry.matchedVariants[0].key }} {{ entry.matchedVariants[0].time }}
                   </span>
                   <button
                     v-if="enabledModes.includes('projection')"
                     type="button"
-                    class="quick-proj-btn"
+                    class="ui-btn ui-btn-secondary ui-sm"
                     title="直接以投影分页模式打开"
                     @click.stop="handleEntryClick(entry, 'projection')"
                   >
@@ -916,7 +1013,7 @@ onBeforeUnmount(() => {
                     :key="entry.key"
                     type="button"
                     class="toc-btn"
-                    :aria-label="`${entry.displayNo} ${entry.title}${entry.variants.length > 1 ? `（${entry.variants.length}个曲调）` : ''}`"
+                    :aria-label="`${entry.displayNo} ${entry.title}${entry.variants.length > 1 ? `（${entry.variants.length}${entry.hasDistinctTitles ? '首' : '个曲调'}）` : ''}`"
                     @click="handleEntryClick(entry)"
                     @mouseenter="onBtnHoverStart(entry, $event)"
                     @mouseleave="onBtnHoverEnd"
@@ -932,15 +1029,18 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- Right Floating Morphing Outline Capsule (compact indicator bars -> smoothly expands in-place to reveal range titles) -->
+        <!-- Right Floating Outline Rail (pure dashes -> expands smoothly to pure numbers + dashes with zero capsule -> collapses on click) -->
         <nav
           v-if="effectiveLayout === 'grid' && largeGroups.length > 1"
           ref="blockTocRailRef"
           :class="[
             'block-toc-rail',
-            { 'is-touch-open': railTouchOpen, 'is-dimmed': sidebarOpen },
+            { 'is-open': railOpen, 'is-dimmed': sidebarOpen },
           ]"
           aria-label="诗歌区间快捷导航"
+          @mouseenter="onRailMouseEnter"
+          @mousemove="onRailMouseMove"
+          @mouseleave="onRailMouseLeave"
           @click="onRailContainerClick"
         >
           <div class="rail-panel-list" role="list">
@@ -951,7 +1051,7 @@ onBeforeUnmount(() => {
               role="listitem"
               :class="['rail-item', { active: activeBlockKey === lg.key }]"
               :aria-current="activeBlockKey === lg.key ? 'location' : undefined"
-              @click="onRailItemClick(lg.key, $event)"
+              @click.stop="onRailItemClick(lg.key, $event)"
             >
               <span class="rail-item-label">{{ lg.range }}</span>
               <span class="rail-item-bar" aria-hidden="true" />
@@ -961,6 +1061,7 @@ onBeforeUnmount(() => {
 
         <!-- Morphing Right Control Capsule (Closed pill [Fullscreen | ≡] -> Expanded panel extending to bottom) -->
         <aside
+          ref="controlCapsuleRef"
           :class="['control-capsule', { open: sidebarOpen }]"
           :style="capsuleDynamicStyle"
           aria-label="控制台"
@@ -975,7 +1076,7 @@ onBeforeUnmount(() => {
             <button
               v-if="fullscreenSupported"
               type="button"
-              :class="['header-fs-btn', { active: isFullscreen }]"
+              :class="['ui-btn-icon', 'capsule-ctrl-btn', { active: isFullscreen }]"
               :title="isFullscreen ? '退出全屏 (F11)' : '进入全屏 (F11)'"
               :aria-label="isFullscreen ? '退出全屏' : '进入全屏'"
               @click="toggleFullscreen"
@@ -1016,7 +1117,7 @@ onBeforeUnmount(() => {
 
             <button
               type="button"
-              class="header-menu-btn"
+              class="ui-btn-icon capsule-ctrl-btn"
               aria-label="展开控制台"
               :aria-expanded="sidebarOpen"
               title="展开控制台"
@@ -1030,339 +1131,427 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <!-- Expanded Control Panel Content -->
+          <!-- Expanded Control Panel Content (2-Layer Horizontal Slide-In Drill-Down) -->
           <div
             class="capsule-expanded-panel"
             :aria-hidden="!sidebarOpen"
             :inert="!sidebarOpen"
           >
-            <!-- Brand Header -->
-            <div class="sidebar-brand">
-              <div class="brand-left">
-                <svg
-                  class="brand-logo"
-                  width="26"
-                  height="26"
-                  viewBox="0 0 32 32"
-                  fill="none"
-                  aria-hidden="true"
+            <div class="console-drill-viewport">
+              <div :class="['console-drill-track', { 'is-level-2': consoleLevel === 'settings' }]">
+                <!-- LEVEL 1: High-Frequency Primary Console -->
+                <div
+                  class="console-drill-pane"
+                  :aria-hidden="consoleLevel !== 'root'"
+                  :inert="consoleLevel !== 'root'"
                 >
-                  <path
-                    d="M4.5 8.5c3.2-1 7-.6 9.5 1.3v14.2c-2.5-1.5-6.3-1.9-9.5-1V8.5Z"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linejoin="round"
-                  />
-                  <path
-                    d="M23.5 8.5c-3.2-1-7-.6-9.5 1.3v14.2c2.5-1.5 6.3-1.9 9.5-1V8.5Z"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linejoin="round"
-                  />
-                  <path
-                    d="M21.8 19.6V8.8l6-1.5v3.2"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  />
-                  <circle cx="19.6" cy="20" r="2.4" fill="currentColor" />
-                </svg>
-                <div class="brand-name">{{ siteConfig.siteTitle }}</div>
-              </div>
-
-              <div class="sidebar-brand-actions">
-                <button
-                  v-if="fullscreenSupported"
-                  type="button"
-                  :class="['sidebar-icon-btn', { active: isFullscreen }]"
-                  :title="isFullscreen ? '退出全屏 (F11)' : '进入全屏 (F11)'"
-                  :aria-label="isFullscreen ? '退出全屏' : '进入全屏'"
-                  @click="toggleFullscreen"
-                >
-                  <svg
-                    v-if="!isFullscreen"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M8 3H5a2 2 0 0 0-2 2v3" />
-                    <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
-                    <path d="M3 16v3a2 2 0 0 0 2 2h3" />
-                    <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
-                  </svg>
-                  <svg
-                    v-else
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M8 3v3a2 2 0 0 1-2 2H3" />
-                    <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
-                    <path d="M3 16h3a2 2 0 0 1 2 2v3" />
-                    <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
-                  </svg>
-                </button>
-
-                <button
-                  type="button"
-                  class="sidebar-close-btn"
-                  aria-label="收起控制台"
-                  title="收起控制台 (Esc)"
-                  @click="sidebarOpen = false"
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-
-            <!-- Unified Scrollable Body (Search, Books, Quick Jump & Global Settings) -->
-            <div class="sidebar-body">
-              <!-- Search & Category Filter -->
-              <div class="sidebar-section">
-                <div class="section-label">检索与筛选</div>
-                <div class="search-field">
-                  <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="11" cy="11" r="8" />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                  </svg>
-                  <input
-                    ref="searchInputRef"
-                    v-model="searchQuery"
-                    type="search"
-                    class="search-input"
-                    placeholder="搜索编号、歌名或首句…"
-                    @keydown.enter="onSearchEnter"
-                  />
-                  <button
-                    v-if="searchQuery"
-                    type="button"
-                    class="search-clear"
-                    aria-label="清空搜索"
-                    @click="searchQuery = ''"
-                  >
-                    ×
-                  </button>
-                  <kbd v-else class="search-kbd" title="按 / 快速聚焦">/</kbd>
-                </div>
-
-                <div v-if="activeBook" class="select-wrap">
-                  <select v-model="activeCategory" class="cat-select" aria-label="按分类筛选">
-                    <option value="">
-                      全部分类 ({{ bookUniqueCounts.get(activeBook.id) ?? activeBook.count }})
-                    </option>
-                    <option v-for="cat in activeBook.categories" :key="cat" :value="cat">
-                      {{ cat }}
-                    </option>
-                  </select>
-                </div>
-
-                <div v-if="hasActiveFilter" class="filter-status">
-                  <span>匹配 {{ filteredEntries.length }} 首</span>
-                  <button type="button" class="filter-reset-link" @click="clearFilters">
-                    重置
-                  </button>
-                </div>
-              </div>
-
-              <!-- Hymnbook Selector -->
-              <div class="sidebar-section">
-                <div class="section-label">诗歌本</div>
-                <div class="book-list">
-                  <button
-                    v-for="book in manifest.books"
-                    :key="book.id"
-                    type="button"
-                    :class="['book-nav-item', { active: book.id === activeBookId }]"
-                    @click="selectBook(book.id)"
-                  >
-                    <span class="book-nav-name">
-                      {{ book.name }}
-                      <span v-if="book.format === 'bitmap'" class="book-fmt-tag bitmap">位图</span>
-                      <span v-else-if="book.format === 'hybrid'" class="book-fmt-tag hybrid">混合</span>
-                    </span>
-                    <span class="book-nav-count">
-                      {{ bookUniqueCounts.get(book.id) ?? book.count }}
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              <!-- Quick 100-Block Jump Pills -->
-              <div
-                v-if="effectiveLayout === 'grid' && largeGroups.length > 1"
-                class="sidebar-section"
-              >
-                <div class="section-label">快速分区</div>
-                <div class="quick-jump-grid">
-                  <button
-                    v-for="lg in largeGroups"
-                    :key="lg.key"
-                    type="button"
-                    :class="['jump-pill', { active: activeBlockKey === lg.key }]"
-                    @click="scrollToBlock(lg.key, { closeSidebar: false })"
-                  >
-                    {{ lg.shortRange }}
-                  </button>
-                </div>
-              </div>
-
-              <!-- Global Settings Card -->
-              <div class="sidebar-section">
-                <div class="controls-card">
-                  <div class="controls-card-header">
-                    <div class="controls-card-title">全局配置</div>
-                    <button
-                      v-if="isModifiedFromDefault"
-                      type="button"
-                      class="reset-prefs-btn"
-                      title="恢复默认全局配置"
-                      @click="handleResetPrefs"
-                    >
-                      恢复默认
-                    </button>
-                    <span v-else class="saved-badge" title="配置自动保存在当前浏览器本地">
-                      本地保存
-                    </span>
-                  </div>
-
-                  <div v-if="enabledModes.length > 1" class="control-block">
-                    <div class="control-caption">打开模式</div>
-                    <div class="segmented-control">
-                      <button
-                        v-for="m in enabledModes"
-                        :key="m"
-                        type="button"
-                        :class="['seg-btn', { active: defaultOpenMode === m }]"
-                        @click="defaultOpenMode = m"
+                  <!-- Brand Header -->
+                  <div class="sidebar-brand">
+                    <div class="brand-left">
+                      <svg
+                        class="brand-logo"
+                        width="26"
+                        height="26"
+                        viewBox="0 0 32 32"
+                        fill="none"
+                        aria-hidden="true"
                       >
-                        {{ MODE_LABELS[m] }}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="control-block">
-                    <div class="control-caption">配色主题</div>
-                    <div class="segmented-control">
-                      <button
-                        v-for="opt in THEME_OPTIONS"
-                        :key="opt.id"
-                        type="button"
-                        :class="['seg-btn', 'theme-seg-btn', { active: globalTheme === opt.id }]"
-                        @click="globalTheme = opt.id"
-                      >
-                        <span
-                          class="theme-dot"
-                          :style="{ background: opt.swatch, borderColor: opt.border }"
-                          aria-hidden="true"
+                        <path
+                          d="M4.5 8.5c3.2-1 7-.6 9.5 1.3v14.2c-2.5-1.5-6.3-1.9-9.5-1V8.5Z"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linejoin="round"
                         />
-                        <span>{{ opt.label }}</span>
+                        <path
+                          d="M23.5 8.5c-3.2-1-7-.6-9.5 1.3v14.2c2.5-1.5 6.3-1.9 9.5-1V8.5Z"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linejoin="round"
+                        />
+                        <path
+                          d="M21.8 19.6V8.8l6-1.5v3.2"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                        <circle cx="19.6" cy="20" r="2.4" fill="currentColor" />
+                      </svg>
+                      <div class="brand-name">{{ siteConfig.siteTitle }}</div>
+                    </div>
+
+                    <div class="sidebar-brand-actions">
+                      <button
+                        v-if="fullscreenSupported"
+                        type="button"
+                        :class="['ui-btn-icon', 'ui-sm', { active: isFullscreen }]"
+                        :title="isFullscreen ? '退出全屏 (F11)' : '进入全屏 (F11)'"
+                        :aria-label="isFullscreen ? '退出全屏' : '进入全屏'"
+                        @click="toggleFullscreen"
+                      >
+                        <svg
+                          v-if="!isFullscreen"
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+                          <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+                          <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                          <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+                        </svg>
+                        <svg
+                          v-else
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+                          <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+                          <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                          <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+                        </svg>
+                      </button>
+
+                      <button
+                        type="button"
+                        class="ui-btn-icon ui-sm"
+                        aria-label="收起控制台"
+                        title="收起控制台 (Esc)"
+                        @click="sidebarOpen = false"
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                          <path d="M18 6 6 18" />
+                          <path d="m6 6 12 12" />
+                        </svg>
                       </button>
                     </div>
                   </div>
 
-                  <div class="control-block">
-                    <div class="control-caption">字号缩放与和弦</div>
-                    <div class="control-row">
-                      <div class="zoom-control flex-1" title="全局字号缩放，点击百分比复位">
+                  <!-- Level 1 Body: Search, Hymnbooks, Open Mode & Settings Entry -->
+                  <div class="sidebar-body sidebar-body-root">
+                    <!-- Quick Search -->
+                    <div class="sidebar-section">
+                      <div :class="['ui-field', 'has-leading-icon', { 'has-trailing': Boolean(searchQuery) }]">
+                        <svg class="ui-field-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <circle cx="11" cy="11" r="8" />
+                          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                        </svg>
+                        <input
+                          ref="searchInputRef"
+                          v-model="searchQuery"
+                          type="search"
+                          class="ui-input"
+                          aria-label="搜索诗歌"
+                          @keydown.enter="onSearchEnter"
+                        />
                         <button
+                          v-if="searchQuery"
                           type="button"
-                          class="zoom-step-btn"
-                          :disabled="globalFontScale <= 0.75"
-                          aria-label="缩小字号"
-                          @click="changeFontScale(-0.1)"
+                          class="ui-field-clear"
+                          aria-label="清空搜索"
+                          @click="searchQuery = ''"
                         >
-                          A-
-                        </button>
-                        <button
-                          type="button"
-                          class="zoom-val-btn"
-                          title="点击恢复默认 100%"
-                          @click="resetFontScale"
-                        >
-                          {{ Math.round(globalFontScale * 100) }}%
-                        </button>
-                        <button
-                          type="button"
-                          class="zoom-step-btn"
-                          :disabled="globalFontScale >= 1.6"
-                          aria-label="放大字号"
-                          @click="changeFontScale(0.1)"
-                        >
-                          A+
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg>
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        :class="['toggle-pill-btn', { active: globalShowChords }]"
-                        title="全局开关歌谱和弦标记"
-                        @click="globalShowChords = !globalShowChords"
-                      >
-                        和弦 {{ globalShowChords ? '开' : '关' }}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div v-if="hasHybridBooks || (hasBitmapBooks && (globalTheme === 'dark' || globalTheme === 'projection'))" class="control-block">
-                    <div class="control-caption">位图与格式</div>
-                    <div class="control-row">
-                      <div v-if="hasHybridBooks" class="segmented-control flex-1">
-                        <button
-                          type="button"
-                          :class="['seg-btn', { active: globalPreferredFormat === 'vector' }]"
-                          @click="globalPreferredFormat = 'vector'"
-                        >
-                          矢量
-                        </button>
-                        <button
-                          type="button"
-                          :class="['seg-btn', { active: globalPreferredFormat === 'bitmap' }]"
-                          @click="globalPreferredFormat = 'bitmap'"
-                        >
-                          位图
+                      <div v-if="hasActiveFilter" class="filter-status">
+                        <span>匹配 {{ filteredEntries.length }} 首</span>
+                        <button type="button" class="ui-btn ui-btn-ghost ui-sm is-accent compact-ghost" @click="clearFilters">
+                          清空
                         </button>
                       </div>
+                    </div>
+
+                    <!-- Hymnbook Selector -->
+                    <div class="sidebar-section">
+                      <div class="section-label">诗歌本</div>
+                      <UiSelect
+                        ref="bookSelectRef"
+                        v-model="activeBookId"
+                        :options="bookOptions"
+                        aria-label="选择诗歌本"
+                      />
+                    </div>
+
+                    <!-- High-Frequency Open Mode Switcher -->
+                    <div v-if="enabledModes.length > 1" class="sidebar-section">
+                      <div class="section-label">打开模式</div>
+                      <div class="ui-segmented is-block">
+                        <button
+                          v-for="m in enabledModes"
+                          :key="m"
+                          type="button"
+                          :class="['ui-seg-item', { active: defaultOpenMode === m }]"
+                          @click="defaultOpenMode = m"
+                        >
+                          {{ MODE_LABELS[m] }}
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Level 2 Drill-down Entry -->
+                    <div class="sidebar-section">
+                      <button
+                        type="button"
+                        class="ui-nav-row"
+                        title="展开配色主题、字号、和弦与布局设置"
+                        @click="openSettingsLayer"
+                      >
+                        <span class="ui-nav-row-main">
+                          <span class="ui-nav-row-icon" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                              <line x1="4" y1="21" x2="4" y2="14" />
+                              <line x1="4" y1="10" x2="4" y2="3" />
+                              <line x1="12" y1="21" x2="12" y2="12" />
+                              <line x1="12" y1="8" x2="12" y2="3" />
+                              <line x1="20" y1="21" x2="20" y2="16" />
+                              <line x1="20" y1="12" x2="20" y2="3" />
+                              <line x1="2" y1="14" x2="6" y2="14" />
+                              <line x1="10" y1="8" x2="14" y2="8" />
+                              <line x1="18" y1="16" x2="22" y2="16" />
+                            </svg>
+                          </span>
+                          <span class="ui-nav-row-label">显示设置</span>
+                        </span>
+                        <span class="ui-nav-row-meta">
+                          <span class="ui-nav-row-chevron" aria-hidden="true">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                              <path d="m9 18 6-6-6-6" />
+                            </svg>
+                          </span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- LEVEL 2: Secondary Display & Preferences Subpage -->
+                <div
+                  class="console-drill-pane"
+                  :aria-hidden="consoleLevel !== 'settings'"
+                  :inert="consoleLevel !== 'settings'"
+                >
+                  <div class="sidebar-brand sidebar-brand-sub">
+                    <button
+                      type="button"
+                      class="ui-btn ui-btn-ghost ui-sm is-accent sub-back-btn"
+                      title="返回上一层 (Esc)"
+                      @click="backToConsoleRoot"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m15 18-6-6 6-6" />
+                      </svg>
+                      <span>返回</span>
+                    </button>
+
+                    <div class="sub-title">显示设置</div>
+
+                    <div class="sidebar-brand-actions">
+                      <button
+                        type="button"
+                        class="ui-btn-icon ui-sm"
+                        :disabled="!isModifiedFromDefault"
+                        :title="isModifiedFromDefault ? '恢复默认配置' : '当前已是默认配置'"
+                        aria-label="恢复默认配置"
+                        @click="handleResetPrefs"
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                          <path d="M3 3v5h5" />
+                        </svg>
+                      </button>
 
                       <button
-                        v-if="hasBitmapBooks && (globalTheme === 'dark' || globalTheme === 'projection')"
                         type="button"
-                        :class="['toggle-pill-btn', { active: globalBitmapInvert }]"
-                        title="暗色或投影主题下位图自动反色"
-                        @click="globalBitmapInvert = !globalBitmapInvert"
+                        class="ui-btn-icon ui-sm"
+                        aria-label="收起控制台"
+                        title="收起控制台"
+                        @click="sidebarOpen = false"
                       >
-                        {{ globalBitmapInvert ? '暗色反色' : '位图原色' }}
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                          <path d="M18 6 6 18" />
+                          <path d="m6 6 12 12" />
+                        </svg>
                       </button>
                     </div>
                   </div>
 
-                  <div class="control-block">
-                    <div class="control-caption">目录布局</div>
-                    <div class="segmented-control">
-                      <button
-                        type="button"
-                        :class="['seg-btn', { active: layoutMode === 'grid' }]"
-                        @click="layoutMode = 'grid'"
+                  <div class="sidebar-body sidebar-body-sub">
+                    <div class="controls-card">
+                      <div class="control-block">
+                        <div class="control-caption">配色主题</div>
+                        <div class="ui-segmented is-block theme-seg">
+                          <button
+                            v-for="opt in PRIMARY_THEME_LIST"
+                            :key="opt.id"
+                            type="button"
+                            :class="['ui-seg-item', { active: globalTheme === opt.id }]"
+                            :title="opt.name"
+                            @click="globalTheme = opt.id"
+                          >
+                            <span
+                              class="theme-dot"
+                              :style="{ background: opt.swatch, borderColor: opt.swatchBorder }"
+                              aria-hidden="true"
+                            />
+                            <span>{{ opt.label }}</span>
+                          </button>
+
+                          <UiSelect
+                            v-if="EXTRA_THEME_OPTIONS.length"
+                            ref="extraThemeSelectRef"
+                            :model-value="isExtraThemeActive ? globalTheme : ''"
+                            :options="EXTRA_THEME_OPTIONS"
+                            variant="segment"
+                            show-trigger-swatch
+                            hide-menu-header
+                            aria-label="更多配色主题"
+                            title="更多配色主题"
+                            @update:model-value="(val) => (globalTheme = val)"
+                          >
+                            <template #placeholder>
+                              <svg
+                                width="15"
+                                height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                              >
+                                <circle cx="13.5" cy="6.5" r="1.1" fill="currentColor" stroke="none" />
+                                <circle cx="17.5" cy="10.5" r="1.1" fill="currentColor" stroke="none" />
+                                <circle cx="8.5" cy="7.5" r="1.1" fill="currentColor" stroke="none" />
+                                <circle cx="6.5" cy="12.5" r="1.1" fill="currentColor" stroke="none" />
+                                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+                              </svg>
+                            </template>
+                          </UiSelect>
+                        </div>
+                      </div>
+
+                      <div class="control-block">
+                        <div class="control-caption">字号缩放</div>
+                        <div class="ui-segmented is-block" title="全局字号缩放，点击百分比复位">
+                          <button
+                            type="button"
+                            class="ui-seg-item zoom-step"
+                            :disabled="globalFontScale <= 0.75"
+                            aria-label="缩小字号"
+                            @click="changeFontScale(-0.1)"
+                          >
+                            A-
+                          </button>
+                          <button
+                            type="button"
+                            class="ui-seg-val"
+                            title="点击恢复默认 100%"
+                            @click="resetFontScale"
+                          >
+                            {{ Math.round(globalFontScale * 100) }}%
+                          </button>
+                          <button
+                            type="button"
+                            class="ui-seg-item zoom-step"
+                            :disabled="globalFontScale >= 1.6"
+                            aria-label="放大字号"
+                            @click="changeFontScale(0.1)"
+                          >
+                            A+
+                          </button>
+                        </div>
+                      </div>
+
+                      <div class="control-block">
+                        <div class="control-caption">目录布局</div>
+                        <div class="ui-segmented is-block">
+                          <button
+                            type="button"
+                            :class="['ui-seg-item', { active: layoutMode === 'grid' }]"
+                            @click="layoutMode = 'grid'"
+                          >
+                            网格
+                          </button>
+                          <button
+                            type="button"
+                            :class="['ui-seg-item', { active: layoutMode === 'list' }]"
+                            @click="layoutMode = 'list'"
+                          >
+                            列表
+                          </button>
+                        </div>
+                      </div>
+
+                      <div class="control-block">
+                        <div class="control-caption">和弦开关</div>
+                        <div class="ui-segmented is-block" title="全局开关歌谱和弦标记">
+                          <button
+                            type="button"
+                            :class="['ui-seg-item', { active: globalShowChords }]"
+                            @click="globalShowChords = true"
+                          >
+                            开启
+                          </button>
+                          <button
+                            type="button"
+                            :class="['ui-seg-item', { active: !globalShowChords }]"
+                            @click="globalShowChords = false"
+                          >
+                            关闭
+                          </button>
+                        </div>
+                      </div>
+
+                      <div
+                        v-if="hasHybridBooks || (hasBitmapBooks && (globalTheme === 'dark' || globalTheme === 'projection'))"
+                        class="control-block"
                       >
-                        网格
-                      </button>
-                      <button
-                        type="button"
-                        :class="['seg-btn', { active: layoutMode === 'list' }]"
-                        @click="layoutMode = 'list'"
-                      >
-                        列表
-                      </button>
+                        <div class="control-caption">位图与格式</div>
+                        <div class="control-row">
+                          <div v-if="hasHybridBooks" class="ui-segmented flex-1">
+                            <button
+                              type="button"
+                              :class="['ui-seg-item', { active: globalPreferredFormat === 'vector' }]"
+                              @click="globalPreferredFormat = 'vector'"
+                            >
+                              矢量
+                            </button>
+                            <button
+                              type="button"
+                              :class="['ui-seg-item', { active: globalPreferredFormat === 'bitmap' }]"
+                              @click="globalPreferredFormat = 'bitmap'"
+                            >
+                              位图
+                            </button>
+                          </div>
+
+                          <button
+                            v-if="hasBitmapBooks && (globalTheme === 'dark' || globalTheme === 'projection')"
+                            type="button"
+                            :class="['ui-btn', 'ui-btn-secondary', { active: globalBitmapInvert }]"
+                            title="暗色或投影主题下位图自动反色"
+                            @click="globalBitmapInvert = !globalBitmapInvert"
+                          >
+                            {{ globalBitmapInvert ? '暗色反色' : '位图原色' }}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1389,33 +1578,38 @@ onBeforeUnmount(() => {
       <Transition name="modal-fade">
         <div
           v-if="tunePicker"
-          class="tune-modal-backdrop"
+          class="ui-modal-backdrop"
           @click="closeTunePicker"
         >
           <div
-            class="tune-modal"
+            class="ui-modal tune-modal"
             role="dialog"
             aria-modal="true"
-            :aria-label="`选择第 ${tunePicker.entry.displayNo} 首曲调`"
+            :aria-label="`选择第 ${tunePicker.entry.displayNo} 首${tunePicker.isMultiSong ? '诗歌' : '曲调'}`"
             @click.stop
           >
             <div class="tune-modal-header">
               <div class="tune-modal-heading">
                 <span class="tune-no-badge">{{ tunePicker.entry.displayNo }}</span>
-                <h2 class="tune-modal-title">{{ tunePicker.entry.title }}</h2>
+                <h2 class="tune-modal-title">
+                  {{ tunePicker.isMultiSong ? `第 ${tunePicker.entry.displayNo} 首` : tunePicker.entry.title }}
+                </h2>
               </div>
               <button
                 type="button"
-                class="tune-close-btn"
+                class="ui-btn-icon ui-sm"
                 aria-label="关闭"
                 @click="closeTunePicker"
               >
-                ×
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
               </button>
             </div>
 
             <p class="tune-modal-desc">
-              该编号包含 {{ tunePicker.variants.length }} 个曲调，请选择要打开的版本：
+              该编号包含 {{ tunePicker.variants.length }} {{ tunePicker.isMultiSong ? '首诗歌' : '个曲调' }}，请选择要打开的版本：
             </p>
 
             <div class="tune-options">
@@ -1430,7 +1624,11 @@ onBeforeUnmount(() => {
                 <div class="tune-option-info">
                   <div class="tune-option-row">
                     <span class="tune-option-label">
-                      {{ getTuneLabel(variant, idx, tunePicker.variants.length) }}
+                      {{
+                        tunePicker.isMultiSong
+                          ? variant.title
+                          : getTuneLabel(variant, idx, tunePicker.variants.length)
+                      }}
                     </span>
                     <span v-if="variant.key" class="tune-option-key">
                       1={{ variant.key }} {{ variant.time }}
@@ -1438,7 +1636,7 @@ onBeforeUnmount(() => {
                     <span v-if="variant.hasChords" class="tune-option-chord">和弦</span>
                   </div>
                   <div class="tune-option-sub">
-                    {{ variant.title }}
+                    {{ tunePicker.isMultiSong ? `第 ${idx + 1} 首` : variant.title }}
                     <span v-if="variant.verses"> · 共 {{ variant.verses }} 段</span>
                   </div>
                 </div>
@@ -1450,7 +1648,7 @@ onBeforeUnmount(() => {
               <span class="tune-mode-hint">
                 打开模式：{{ MODE_LABELS[tunePicker.targetMode || defaultOpenMode] }} · 可按数字键选择
               </span>
-              <button type="button" class="tune-cancel-btn" @click="closeTunePicker">
+              <button type="button" class="ui-btn ui-btn-secondary ui-sm" @click="closeTunePicker">
                 取消
               </button>
             </div>
@@ -1462,107 +1660,82 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* ── Shell & Full-Site Theme Variables (白 / 纸 / 夜 / 幕) ── */
+/* ── Shell & Unified Theme Mapping (Single Source: ui-tokens.css) ── */
 .toc-shell {
-  --toc-bg:
-    radial-gradient(
-      ellipse 74% 42% at 22% -6%,
-      rgba(147, 197, 253, 0.32) 0%,
-      rgba(191, 219, 254, 0.14) 48%,
-      rgba(248, 251, 255, 0) 78%
-    ),
-    radial-gradient(
-      ellipse 56% 36% at 86% -2%,
-      rgba(186, 230, 253, 0.28) 0%,
-      rgba(248, 251, 255, 0) 72%
-    ),
-    linear-gradient(180deg, #f6faff 0%, #f9fbff 42%, #ffffff 100%);
-  --toc-text: #1e293b;
-  --toc-heading: #142c52;
-  --toc-muted: #64748b;
-  --toc-logo: #2b5ea7;
-  --toc-accent: #2b5ea7;
+  --toc-bg: var(--ui-canvas-bg);
+  --toc-text: var(--ui-text);
+  --toc-heading: var(--ui-text-strong);
+  --toc-muted: var(--ui-text-muted);
+  --toc-logo: var(--ui-accent);
+  --toc-accent: var(--ui-accent);
 
-  --toc-header-bg: rgba(246, 250, 255, 0.22);
-  --toc-header-scrolled-bg: rgba(246, 250, 255, 0.56);
-  --toc-header-scrolled-border: rgba(191, 219, 254, 0.55);
-  --toc-header-scrolled-shadow: 0 6px 24px rgba(37, 99, 235, 0.06);
+  --toc-header-bg: var(--ui-header-bg);
+  --toc-header-scrolled-bg: var(--ui-header-scrolled-bg);
+  --toc-header-scrolled-border: var(--ui-header-border);
+  --toc-header-scrolled-shadow: var(--ui-header-shadow);
 
-  --toc-capsule-bg: rgba(255, 255, 255, 0.78);
-  --toc-capsule-open-bg: rgba(255, 255, 255, 0.88);
-  --toc-capsule-border: rgba(191, 219, 254, 0.82);
-  --toc-capsule-open-border: rgba(208, 226, 248, 0.92);
-  --toc-capsule-shadow: 0 4px 16px rgba(37, 99, 235, 0.06);
-  --toc-capsule-open-shadow: 0 10px 30px rgba(37, 99, 235, 0.07), 0 2px 6px rgba(15, 23, 42, 0.03);
-  --toc-rail-closed-bg: rgba(255, 255, 255, 0.46);
-  --toc-rail-closed-border: rgba(191, 219, 254, 0.48);
-  --toc-rail-closed-shadow: 0 3px 12px rgba(37, 99, 235, 0.04);
-  --toc-rail-bar: rgba(36, 75, 133, 0.24);
-  --toc-rail-bar-hover: #60a5fa;
-  --toc-rail-bar-active: var(--color-primary);
-  --toc-rail-bar-active-glow: rgba(43, 94, 167, 0.32);
-  --toc-rail-item-text: #3b4f6e;
-  --toc-rail-item-hover-bg: #eff6ff;
-  --toc-rail-item-hover-text: #1d4ed8;
-  --toc-rail-item-active-bg: #e6f0ff;
-  --toc-rail-item-active-text: var(--color-primary);
-  --toc-pill-text: #244b85;
-  --toc-pill-hover-bg: #eff6ff;
-  --toc-pill-hover-text: #1d4ed8;
-  --toc-pill-active-bg: #e5f0ff;
-  --toc-pill-active-border: #bfd7fb;
+  --toc-capsule-bg: var(--ui-capsule-bg);
+  --toc-capsule-open-bg: var(--ui-capsule-open-bg);
+  --toc-capsule-border: var(--ui-capsule-border);
+  --toc-capsule-open-border: var(--ui-capsule-border);
+  --toc-capsule-shadow: var(--ui-capsule-shadow);
+  --toc-capsule-open-shadow: var(--ui-capsule-open-shadow);
 
-  --toc-card-bg: rgba(255, 255, 255, 0.88);
-  --toc-card-border: rgba(208, 226, 248, 0.88);
-  --toc-card-shadow: 0 10px 30px rgba(37, 99, 235, 0.05), 0 2px 6px rgba(15, 23, 42, 0.02);
-  --toc-jump-border: rgba(80, 146, 248, 0.92);
-  --toc-jump-shadow: 0 0 0 3px rgba(80, 146, 248, 0.18), 0 12px 34px rgba(37, 99, 235, 0.14);
-  --toc-range-text: #17335e;
+  --toc-rail-bar: var(--ui-rail-bar);
+  --toc-rail-bar-hover: var(--ui-rail-bar-hover);
+  --toc-rail-bar-active: var(--ui-accent);
+  --toc-rail-bar-active-glow: var(--ui-rail-active-glow);
+  --toc-rail-item-text: var(--ui-text-muted);
+  --toc-rail-item-hover-text: var(--ui-accent);
+  --toc-rail-item-active-text: var(--ui-accent);
+  --toc-rail-text-halo: var(--ui-rail-text-halo);
 
-  --toc-tile-bg: #f8fbff;
-  --toc-tile-border: #e3edf9;
-  --toc-tile-text: #1e3a66;
-  --toc-tile-hover-bg: linear-gradient(135deg, #1e3a66 0%, #17335e 100%);
-  --toc-tile-hover-border: #17335e;
-  --toc-tile-hover-text: #ffffff;
-  --toc-tile-hover-text-shadow: 0 1px 2px rgba(10, 22, 46, 0.24);
-  --toc-tile-hover-shadow: 0 7px 18px rgba(23, 51, 94, 0.24);
+  --toc-pill-text: var(--ui-text-strong);
+  --toc-pill-hover-bg: var(--ui-surface-hover);
+  --toc-pill-hover-text: var(--ui-accent);
+  --toc-pill-active-bg: var(--ui-accent-soft-bg);
+  --toc-pill-active-border: var(--ui-accent-soft-border);
 
-  --toc-list-bg: rgba(255, 255, 255, 0.9);
-  --toc-list-hover-bg: #f8fbff;
-  --toc-list-border: #d9e5f5;
-  --toc-item-no-bg: #eaf2fd;
-  --toc-meta-bg: #eef3fa;
-  --toc-meta-text: #48566d;
-  --toc-chord-bg: #e7f3ec;
-  --toc-chord-text: #1f6b43;
-  --toc-proj-bg: #f2f7ff;
-  --toc-proj-border: #c6d7f0;
-  --toc-proj-hover-text: #ffffff;
+  --toc-card-bg: var(--ui-card-bg);
+  --toc-card-border: var(--ui-card-border);
+  --toc-card-shadow: var(--ui-card-shadow);
+  --toc-jump-border: var(--ui-jump-border);
+  --toc-jump-shadow: var(--ui-jump-shadow);
+  --toc-range-text: var(--ui-text-strong);
 
-  --toc-surface: #ffffff;
-  --toc-surface-card: #f8fbff;
-  --toc-surface-border: #dbe2ee;
-  --toc-surface-subtle: #f1f5f9;
-  --toc-divider: rgba(208, 226, 248, 0.72);
-  --toc-hover-subtle: #e9eff7;
-  --toc-active-soft-bg: #e3edfb;
-  --toc-active-soft-border: #9ec0f0;
-  --toc-count-bg: #e4eaf3;
-  --toc-count-active-bg: #cbddf8;
+  --toc-tile-bg: var(--ui-tile-bg);
+  --toc-tile-border: var(--ui-tile-border);
+  --toc-tile-text: var(--ui-text-strong);
+  --toc-tile-hover-bg: var(--ui-tile-hover-bg);
+  --toc-tile-hover-border: var(--ui-tile-hover-border);
+  --toc-tile-hover-text: var(--ui-tile-hover-text);
+  --toc-tile-hover-text-shadow: none;
+  --toc-tile-hover-shadow: var(--ui-tile-hover-shadow);
 
-  --toc-tooltip-bg: #ffffff;
-  --toc-tooltip-border: #c5dcfb;
-  --toc-tooltip-text: #17335e;
-  --toc-tooltip-shadow: 0 12px 28px rgba(59, 130, 246, 0.16);
+  --toc-list-bg: var(--ui-card-bg);
+  --toc-list-hover-bg: var(--ui-surface-hover);
+  --toc-list-border: var(--ui-border);
+  --toc-item-no-bg: var(--ui-accent-soft-bg);
+  --toc-meta-bg: var(--ui-surface-subtle);
+  --toc-meta-text: var(--ui-text-muted);
+  --toc-chord-bg: var(--ui-badge-chord-bg);
+  --toc-chord-text: var(--ui-badge-chord-text);
 
-  --toc-modal-bg: #ffffff;
-  --toc-modal-border: #e2e8f0;
-  --toc-modal-option-bg: #f8fafd;
-  --toc-modal-option-border: #dbe4f2;
-  --toc-modal-option-hover: #edf4ff;
-  --toc-backdrop: rgba(15, 23, 42, 0.36);
-  --toc-badge-contrast: #ffffff;
+  --toc-surface: var(--ui-surface);
+  --toc-surface-card: var(--ui-surface-card);
+  --toc-surface-border: var(--ui-border);
+  --toc-divider: var(--ui-divider);
+
+  --toc-tooltip-bg: var(--ui-surface);
+  --toc-tooltip-border: var(--ui-tooltip-border);
+  --toc-tooltip-text: var(--ui-text-strong);
+  --toc-tooltip-shadow: var(--ui-tooltip-shadow);
+
+  --toc-modal-border: var(--ui-modal-border);
+  --toc-modal-option-bg: var(--ui-surface-card);
+  --toc-modal-option-border: var(--ui-border);
+  --toc-modal-option-hover: var(--ui-surface-hover);
+  --toc-badge-contrast: var(--ui-accent-contrast);
 
   width: 100%;
   height: 100%;
@@ -1572,312 +1745,6 @@ onBeforeUnmount(() => {
   color: var(--toc-text);
   position: relative;
   transition: background-color 0.25s ease, color 0.25s ease;
-}
-
-.toc-shell.theme-sepia {
-  --toc-bg:
-    radial-gradient(
-      ellipse 74% 42% at 22% -6%,
-      rgba(222, 192, 142, 0.34) 0%,
-      rgba(234, 214, 178, 0.15) 48%,
-      rgba(248, 242, 230, 0) 78%
-    ),
-    radial-gradient(
-      ellipse 56% 36% at 86% -2%,
-      rgba(228, 204, 162, 0.28) 0%,
-      rgba(248, 242, 230, 0) 72%
-    ),
-    linear-gradient(180deg, #f4ede0 0%, #f7f1e5 45%, #fbf8f1 100%);
-  --toc-text: #3b2d1f;
-  --toc-heading: #352516;
-  --toc-muted: #7c6a57;
-  --toc-logo: #9c6a37;
-  --toc-accent: #9c6a37;
-
-  --toc-header-bg: rgba(244, 237, 224, 0.24);
-  --toc-header-scrolled-bg: rgba(244, 237, 224, 0.62);
-  --toc-header-scrolled-border: rgba(206, 186, 152, 0.62);
-  --toc-header-scrolled-shadow: 0 6px 24px rgba(102, 72, 34, 0.08);
-
-  --toc-capsule-bg: rgba(255, 251, 243, 0.8);
-  --toc-capsule-open-bg: rgba(252, 248, 239, 0.92);
-  --toc-capsule-border: rgba(214, 195, 161, 0.85);
-  --toc-capsule-open-border: rgba(214, 195, 161, 0.92);
-  --toc-capsule-shadow: 0 4px 16px rgba(102, 72, 34, 0.07);
-  --toc-capsule-open-shadow: 0 10px 28px rgba(102, 72, 34, 0.1), 0 2px 6px rgba(59, 45, 31, 0.04);
-  --toc-rail-closed-bg: rgba(255, 251, 243, 0.5);
-  --toc-rail-closed-border: rgba(214, 195, 161, 0.5);
-  --toc-rail-closed-shadow: 0 3px 12px rgba(102, 72, 34, 0.05);
-  --toc-rail-bar: rgba(120, 88, 52, 0.28);
-  --toc-rail-bar-hover: #b07a42;
-  --toc-rail-bar-active: #8c5a2b;
-  --toc-rail-bar-active-glow: rgba(140, 90, 43, 0.28);
-  --toc-rail-item-text: #5c452d;
-  --toc-rail-item-hover-bg: #f1e3c8;
-  --toc-rail-item-hover-text: #7c4a1d;
-  --toc-rail-item-active-bg: #f1e3c8;
-  --toc-rail-item-active-text: #7c4a1d;
-  --toc-pill-text: #654727;
-  --toc-pill-hover-bg: #f3e8d5;
-  --toc-pill-hover-text: #835629;
-  --toc-pill-active-bg: #ecdcc2;
-  --toc-pill-active-border: #d2b68c;
-
-  --toc-card-bg: rgba(255, 252, 245, 0.88);
-  --toc-card-border: rgba(224, 210, 184, 0.9);
-  --toc-card-shadow: 0 10px 28px rgba(102, 72, 34, 0.06), 0 2px 6px rgba(59, 45, 31, 0.03);
-  --toc-jump-border: rgba(176, 122, 66, 0.9);
-  --toc-jump-shadow: 0 0 0 3px rgba(176, 122, 66, 0.18), 0 12px 32px rgba(120, 82, 36, 0.14);
-  --toc-range-text: #4c3721;
-
-  --toc-tile-bg: #fbf7ee;
-  --toc-tile-border: #e6dac3;
-  --toc-tile-text: #4a3622;
-  --toc-tile-hover-bg: linear-gradient(135deg, #c7935b 0%, #b07a42 100%);
-  --toc-tile-hover-border: #b07a42;
-  --toc-tile-hover-text: #ffffff;
-  --toc-tile-hover-text-shadow: 0 1px 2px rgba(92, 56, 20, 0.16);
-  --toc-tile-hover-shadow: 0 7px 18px rgba(176, 122, 66, 0.28);
-
-  --toc-list-bg: rgba(255, 252, 245, 0.92);
-  --toc-list-hover-bg: #fbf5e9;
-  --toc-list-border: #e2d5bc;
-  --toc-item-no-bg: #f0e3cc;
-  --toc-meta-bg: #efe6d5;
-  --toc-meta-text: #65523d;
-  --toc-chord-bg: #e5efe3;
-  --toc-chord-text: #2e663f;
-  --toc-proj-bg: #f6ecdb;
-  --toc-proj-border: #d8c29e;
-  --toc-proj-hover-text: #ffffff;
-
-  --toc-surface: #fcf9f2;
-  --toc-surface-card: #f6efe1;
-  --toc-surface-border: #dfd2ba;
-  --toc-surface-subtle: #eae0ce;
-  --toc-divider: rgba(212, 195, 165, 0.72);
-  --toc-hover-subtle: #e7dcc7;
-  --toc-active-soft-bg: #eadcc4;
-  --toc-active-soft-border: #cfb48a;
-  --toc-count-bg: #e5d9c3;
-  --toc-count-active-bg: #dec9a6;
-
-  --toc-tooltip-bg: #fffdf8;
-  --toc-tooltip-border: #d8c4a2;
-  --toc-tooltip-text: #3b2d1f;
-  --toc-tooltip-shadow: 0 12px 28px rgba(92, 64, 32, 0.18);
-
-  --toc-modal-bg: #fcf8ef;
-  --toc-modal-border: #dfd2ba;
-  --toc-modal-option-bg: #f6efe1;
-  --toc-modal-option-border: #e1d4bc;
-  --toc-modal-option-hover: #efe3ce;
-  --toc-backdrop: rgba(45, 32, 18, 0.36);
-  --toc-badge-contrast: #ffffff;
-}
-
-.toc-shell.theme-dark {
-  --toc-bg:
-    radial-gradient(
-      ellipse 74% 42% at 22% -6%,
-      rgba(59, 130, 246, 0.18) 0%,
-      rgba(37, 99, 235, 0.08) 48%,
-      rgba(13, 18, 28, 0) 78%
-    ),
-    radial-gradient(
-      ellipse 56% 36% at 86% -2%,
-      rgba(56, 189, 248, 0.12) 0%,
-      rgba(13, 18, 28, 0) 72%
-    ),
-    linear-gradient(180deg, #0d121c 0%, #101623 48%, #0b0f18 100%);
-  --toc-text: #e6edf7;
-  --toc-heading: #f1f6ff;
-  --toc-muted: #8fa2bf;
-  --toc-logo: #6aa8ff;
-  --toc-accent: #6aa8ff;
-
-  --toc-header-bg: rgba(13, 18, 28, 0.24);
-  --toc-header-scrolled-bg: rgba(13, 18, 28, 0.58);
-  --toc-header-scrolled-border: rgba(96, 165, 250, 0.2);
-  --toc-header-scrolled-shadow: 0 8px 26px rgba(0, 0, 0, 0.34);
-
-  --toc-capsule-bg: rgba(22, 31, 48, 0.78);
-  --toc-capsule-open-bg: rgba(20, 28, 43, 0.9);
-  --toc-capsule-border: rgba(96, 165, 250, 0.26);
-  --toc-capsule-open-border: rgba(74, 102, 148, 0.55);
-  --toc-capsule-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
-  --toc-capsule-open-shadow: 0 14px 36px rgba(0, 0, 0, 0.44);
-  --toc-rail-closed-bg: rgba(22, 31, 48, 0.48);
-  --toc-rail-closed-border: rgba(96, 165, 250, 0.18);
-  --toc-rail-closed-shadow: 0 3px 14px rgba(0, 0, 0, 0.22);
-  --toc-rail-bar: rgba(148, 163, 184, 0.34);
-  --toc-rail-bar-hover: #60a5fa;
-  --toc-rail-bar-active: #60a5fa;
-  --toc-rail-bar-active-glow: rgba(96, 165, 250, 0.45);
-  --toc-rail-item-text: #cbd5e1;
-  --toc-rail-item-hover-bg: rgba(59, 130, 246, 0.18);
-  --toc-rail-item-hover-text: #93c5fd;
-  --toc-rail-item-active-bg: rgba(59, 130, 246, 0.18);
-  --toc-rail-item-active-text: #93c5fd;
-  --toc-pill-text: #cbdcf5;
-  --toc-pill-hover-bg: rgba(59, 130, 246, 0.18);
-  --toc-pill-hover-text: #93c5fd;
-  --toc-pill-active-bg: rgba(59, 130, 246, 0.26);
-  --toc-pill-active-border: rgba(96, 165, 250, 0.45);
-
-  --toc-card-bg: rgba(20, 27, 41, 0.84);
-  --toc-card-border: rgba(58, 78, 112, 0.52);
-  --toc-card-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
-  --toc-jump-border: rgba(96, 165, 250, 0.85);
-  --toc-jump-shadow: 0 0 0 3px rgba(96, 165, 250, 0.22), 0 14px 36px rgba(0, 0, 0, 0.4);
-  --toc-range-text: #dce8fa;
-
-  --toc-tile-bg: #192336;
-  --toc-tile-border: #2a3954;
-  --toc-tile-text: #d7e4f8;
-  --toc-tile-hover-bg: linear-gradient(135deg, #60a1ff 0%, #4488f5 100%);
-  --toc-tile-hover-border: #60a1ff;
-  --toc-tile-hover-text: #ffffff;
-  --toc-tile-hover-text-shadow: 0 1px 2px rgba(15, 23, 42, 0.28);
-  --toc-tile-hover-shadow: 0 7px 20px rgba(68, 136, 245, 0.34);
-
-  --toc-list-bg: rgba(20, 27, 41, 0.88);
-  --toc-list-hover-bg: #1d283d;
-  --toc-list-border: #2a3954;
-  --toc-item-no-bg: rgba(59, 130, 246, 0.2);
-  --toc-meta-bg: #1e2a40;
-  --toc-meta-text: #a9bad4;
-  --toc-chord-bg: rgba(34, 197, 94, 0.16);
-  --toc-chord-text: #86efac;
-  --toc-proj-bg: rgba(59, 130, 246, 0.16);
-  --toc-proj-border: rgba(96, 165, 250, 0.35);
-  --toc-proj-hover-text: #ffffff;
-
-  --toc-surface: #182133;
-  --toc-surface-card: #131b2b;
-  --toc-surface-border: #2a3852;
-  --toc-surface-subtle: #101624;
-  --toc-divider: rgba(58, 78, 112, 0.52);
-  --toc-hover-subtle: #1f2b42;
-  --toc-active-soft-bg: rgba(59, 130, 246, 0.22);
-  --toc-active-soft-border: rgba(96, 165, 250, 0.48);
-  --toc-count-bg: #222f46;
-  --toc-count-active-bg: rgba(59, 130, 246, 0.32);
-
-  --toc-tooltip-bg: #1b2538;
-  --toc-tooltip-border: #3c547d;
-  --toc-tooltip-text: #f3f7ff;
-  --toc-tooltip-shadow: 0 14px 32px rgba(0, 0, 0, 0.48);
-
-  --toc-modal-bg: #172031;
-  --toc-modal-border: #2c3b57;
-  --toc-modal-option-bg: #1e293e;
-  --toc-modal-option-border: #2f4060;
-  --toc-modal-option-hover: #24334d;
-  --toc-backdrop: rgba(4, 8, 16, 0.56);
-  --toc-badge-contrast: #ffffff;
-}
-
-.toc-shell.theme-projection {
-  --toc-bg:
-    radial-gradient(
-      ellipse 74% 42% at 22% -6%,
-      rgba(255, 209, 102, 0.11) 0%,
-      rgba(245, 190, 72, 0.04) 48%,
-      rgba(10, 13, 20, 0) 78%
-    ),
-    radial-gradient(
-      ellipse 56% 36% at 86% -2%,
-      rgba(148, 163, 184, 0.1) 0%,
-      rgba(10, 13, 20, 0) 72%
-    ),
-    linear-gradient(180deg, #0a0d14 0%, #0e121a 48%, #080b11 100%);
-  --toc-text: #f1f5f9;
-  --toc-heading: #fafcff;
-  --toc-muted: #94a0b8;
-  --toc-logo: #ffd166;
-  --toc-accent: #ffd166;
-
-  --toc-header-bg: rgba(10, 13, 20, 0.26);
-  --toc-header-scrolled-bg: rgba(10, 13, 20, 0.6);
-  --toc-header-scrolled-border: rgba(255, 209, 102, 0.2);
-  --toc-header-scrolled-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
-
-  --toc-capsule-bg: rgba(22, 27, 38, 0.8);
-  --toc-capsule-open-bg: rgba(18, 22, 32, 0.92);
-  --toc-capsule-border: rgba(255, 209, 102, 0.24);
-  --toc-capsule-open-border: rgba(255, 209, 102, 0.26);
-  --toc-capsule-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-  --toc-capsule-open-shadow: 0 14px 38px rgba(0, 0, 0, 0.52);
-  --toc-rail-closed-bg: rgba(22, 27, 38, 0.5);
-  --toc-rail-closed-border: rgba(255, 209, 102, 0.18);
-  --toc-rail-closed-shadow: 0 3px 14px rgba(0, 0, 0, 0.28);
-  --toc-rail-bar: rgba(148, 163, 184, 0.34);
-  --toc-rail-bar-hover: #ffd166;
-  --toc-rail-bar-active: #ffd166;
-  --toc-rail-bar-active-glow: rgba(255, 209, 102, 0.45);
-  --toc-rail-item-text: #cbd5e1;
-  --toc-rail-item-hover-bg: rgba(255, 209, 102, 0.14);
-  --toc-rail-item-hover-text: #ffd166;
-  --toc-rail-item-active-bg: rgba(255, 209, 102, 0.14);
-  --toc-rail-item-active-text: #ffd166;
-  --toc-pill-text: #f3e4bd;
-  --toc-pill-hover-bg: rgba(255, 209, 102, 0.14);
-  --toc-pill-hover-text: #ffd166;
-  --toc-pill-active-bg: rgba(255, 209, 102, 0.22);
-  --toc-pill-active-border: rgba(255, 209, 102, 0.45);
-
-  --toc-card-bg: rgba(18, 22, 32, 0.86);
-  --toc-card-border: rgba(255, 209, 102, 0.16);
-  --toc-card-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
-  --toc-jump-border: rgba(255, 209, 102, 0.8);
-  --toc-jump-shadow: 0 0 0 3px rgba(255, 209, 102, 0.16), 0 14px 36px rgba(0, 0, 0, 0.5);
-  --toc-range-text: #f5e6be;
-
-  --toc-tile-bg: #161b27;
-  --toc-tile-border: #262e42;
-  --toc-tile-text: #eef2f9;
-  --toc-tile-hover-bg: linear-gradient(135deg, #ffd875 0%, #eeb943 100%);
-  --toc-tile-hover-border: #ffd166;
-  --toc-tile-hover-text: #141820;
-  --toc-tile-hover-text-shadow: none;
-  --toc-tile-hover-shadow: 0 7px 20px rgba(255, 209, 102, 0.28);
-
-  --toc-list-bg: rgba(18, 22, 32, 0.9);
-  --toc-list-hover-bg: #1c2231;
-  --toc-list-border: #272f42;
-  --toc-item-no-bg: rgba(255, 209, 102, 0.16);
-  --toc-meta-bg: #1e2434;
-  --toc-meta-text: #b4bfd4;
-  --toc-chord-bg: rgba(34, 197, 94, 0.15);
-  --toc-chord-text: #86efac;
-  --toc-proj-bg: rgba(255, 209, 102, 0.14);
-  --toc-proj-border: rgba(255, 209, 102, 0.34);
-  --toc-proj-hover-text: #141820;
-
-  --toc-surface: #161b28;
-  --toc-surface-card: #111520;
-  --toc-surface-border: #293145;
-  --toc-surface-subtle: #0d111a;
-  --toc-divider: rgba(255, 209, 102, 0.16);
-  --toc-hover-subtle: #1d2434;
-  --toc-active-soft-bg: rgba(255, 209, 102, 0.16);
-  --toc-active-soft-border: rgba(255, 209, 102, 0.42);
-  --toc-count-bg: #1f2636;
-  --toc-count-active-bg: rgba(255, 209, 102, 0.24);
-
-  --toc-tooltip-bg: #1a202e;
-  --toc-tooltip-border: rgba(255, 209, 102, 0.48);
-  --toc-tooltip-text: #fff7df;
-  --toc-tooltip-shadow: 0 14px 34px rgba(0, 0, 0, 0.58);
-
-  --toc-modal-bg: #161b28;
-  --toc-modal-border: #2d364d;
-  --toc-modal-option-bg: #1c2231;
-  --toc-modal-option-border: #2d374e;
-  --toc-modal-option-hover: #242c3f;
-  --toc-backdrop: rgba(2, 5, 10, 0.64);
-  --toc-badge-contrast: #141820;
 }
 
 /* ── Full-Screen Pure Main Canvas ── */
@@ -1962,49 +1829,20 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 
-.header-fs-btn {
+.capsule-ctrl-btn {
   width: 36px;
   height: 34px;
-  padding: 0;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  background: transparent;
   color: var(--toc-pill-text);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.header-fs-btn:hover {
+.capsule-ctrl-btn:hover {
   background: var(--toc-pill-hover-bg);
   color: var(--toc-pill-hover-text);
 }
 
-.header-fs-btn.active {
+.capsule-ctrl-btn.active {
   background: var(--toc-pill-active-bg);
   border-color: var(--toc-pill-active-border);
-  color: var(--toc-pill-hover-text);
-}
-
-.header-menu-btn {
-  width: 36px;
-  height: 34px;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--toc-pill-text);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-
-.header-menu-btn:hover,
-.header-menu-btn.active {
-  background: var(--toc-pill-hover-bg);
   color: var(--toc-pill-hover-text);
 }
 
@@ -2031,33 +1869,26 @@ onBeforeUnmount(() => {
   padding-right: calc(var(--panel-width) + var(--panel-gap));
 }
 
-/* ── Right Floating Morphing Outline Capsule (Single Component Expanding In-Place) ── */
+/* ── Right Floating Outline Rail (Pure Dashes & Numbers Only — Zero Capsule Box at Any State) ── */
 .block-toc-rail {
   position: fixed;
-  right: 14px;
+  right: 8px;
   top: 50%;
   transform: translateY(-50%);
   z-index: 30;
-  width: 34px;
+  width: 32px;
   max-height: min(72vh, 520px);
-  padding: 10px 5px;
-  border-radius: 13px;
-  background: var(--toc-rail-closed-bg);
-  backdrop-filter: blur(12px) saturate(150%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
-  border: 1px solid var(--toc-rail-closed-border);
-  box-shadow: var(--toc-rail-closed-shadow);
+  padding: 6px 4px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  will-change: width, border-radius;
+  cursor: pointer;
+  will-change: width;
   transition:
-    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    padding 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    background 0.24s ease,
-    border-color 0.24s ease,
-    box-shadow 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.2s ease;
 }
 
@@ -2072,22 +1903,20 @@ onBeforeUnmount(() => {
   gap: 0;
   min-height: 0;
   overflow: hidden;
-  scrollbar-width: thin;
-  transition: gap 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: gap 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .rail-item {
   width: 100%;
-  height: 13px;
-  padding: 0 1px;
+  height: 15px;
+  padding: 0 2px;
   border: none;
-  border-radius: 6px;
   background: transparent;
   color: var(--toc-rail-item-text);
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  text-align: left;
+  text-align: right;
   white-space: nowrap;
   cursor: pointer;
   display: flex;
@@ -2095,11 +1924,9 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   flex-shrink: 0;
   overflow: hidden;
+  pointer-events: none;
   transition:
-    height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    padding 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    background 0.2s ease,
+    height 0.3s cubic-bezier(0.22, 1, 0.36, 1),
     color 0.16s ease;
 }
 
@@ -2108,19 +1935,22 @@ onBeforeUnmount(() => {
 }
 
 .rail-item-label {
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  text-align: left;
+  text-align: right;
   line-height: 1.2;
   padding-right: 0;
+  text-shadow: var(--toc-rail-text-halo);
   opacity: 0;
   transform: translateX(6px);
   transition:
+    max-width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.12s ease,
-    transform 0.18s ease,
-    padding-right 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    transform 0.2s ease,
+    padding-right 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.16s ease;
 }
 
 .rail-item-bar {
@@ -2130,8 +1960,8 @@ onBeforeUnmount(() => {
   background: var(--toc-rail-bar);
   flex-shrink: 0;
   transition:
-    width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
-    height 0.26s ease,
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.24s ease,
     background 0.2s ease,
     box-shadow 0.2s ease;
 }
@@ -2143,140 +1973,75 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 8px var(--toc-rail-bar-active-glow);
 }
 
-@media (hover: hover) {
-  .block-toc-rail:hover {
-    width: 152px;
-    padding: 8px 7px;
-    border-radius: 16px;
-    background: var(--toc-capsule-open-bg);
-    backdrop-filter: blur(16px) saturate(160%);
-    -webkit-backdrop-filter: blur(16px) saturate(160%);
-    border-color: var(--toc-capsule-open-border);
-    box-shadow: var(--toc-capsule-open-shadow);
-  }
-
-  .block-toc-rail:hover .rail-panel-list {
-    gap: 2px;
-    overflow-y: auto;
-  }
-
-  .block-toc-rail:hover .rail-item {
-    height: 32px;
-    padding: 0 0.55rem;
-    border-radius: 9px;
-  }
-
-  .block-toc-rail:hover .rail-item.active {
-    background: var(--toc-rail-item-active-bg);
-    color: var(--toc-rail-item-active-text);
-    font-weight: 700;
-  }
-
-  .block-toc-rail:hover .rail-item:hover,
-  .block-toc-rail:hover .rail-item:focus-visible {
-    background: var(--toc-rail-item-hover-bg);
-    color: var(--toc-rail-item-hover-text);
-  }
-
-  .block-toc-rail:hover .rail-item-label {
-    padding-right: 8px;
-    opacity: 1;
-    transform: translateX(0);
-    transition:
-      opacity 0.22s ease 0.08s,
-      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s,
-      padding-right 0.34s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .block-toc-rail:hover .rail-item-bar {
-    width: 8px;
-    height: 2.5px;
-    box-shadow: none;
-  }
-
-  .block-toc-rail:hover .rail-item:hover .rail-item-bar {
-    width: 12px;
-    background: var(--toc-rail-bar-hover);
-  }
-
-  .block-toc-rail:hover .rail-item.active .rail-item-bar {
-    width: 14px;
-    height: 3px;
-    background: var(--toc-rail-bar-active);
-    box-shadow: none;
-  }
-}
-
-@media (hover: none) {
-  .block-toc-rail:not(.is-touch-open) .rail-item {
-    pointer-events: none;
-  }
-}
-
-.block-toc-rail.is-touch-open,
+.block-toc-rail.is-open,
 .block-toc-rail:has(:focus-visible) {
-  width: 152px;
-  padding: 8px 7px;
-  border-radius: 16px;
-  background: var(--toc-capsule-open-bg);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  border-color: var(--toc-capsule-open-border);
-  box-shadow: var(--toc-capsule-open-shadow);
+  width: 112px;
 }
 
-.block-toc-rail.is-touch-open .rail-panel-list,
+.block-toc-rail.is-open .rail-panel-list,
 .block-toc-rail:has(:focus-visible) .rail-panel-list {
   gap: 2px;
   overflow-y: auto;
 }
 
-.block-toc-rail.is-touch-open .rail-item,
+.block-toc-rail.is-open .rail-item,
 .block-toc-rail:has(:focus-visible) .rail-item {
-  height: 32px;
-  padding: 0 0.55rem;
-  border-radius: 9px;
+  height: 27px;
+  pointer-events: auto;
 }
 
-.block-toc-rail.is-touch-open .rail-item.active,
+.block-toc-rail.is-open .rail-item.active,
 .block-toc-rail:has(:focus-visible) .rail-item.active {
-  background: var(--toc-rail-item-active-bg);
   color: var(--toc-rail-item-active-text);
   font-weight: 700;
 }
 
-.block-toc-rail.is-touch-open .rail-item:hover,
-.block-toc-rail.is-touch-open .rail-item:focus-visible,
+.block-toc-rail.is-open .rail-item:hover,
+.block-toc-rail.is-open .rail-item:focus-visible,
 .block-toc-rail:has(:focus-visible) .rail-item:hover,
 .block-toc-rail:has(:focus-visible) .rail-item:focus-visible {
-  background: var(--toc-rail-item-hover-bg);
   color: var(--toc-rail-item-hover-text);
 }
 
-.block-toc-rail.is-touch-open .rail-item-label,
+.block-toc-rail.is-open .rail-item-label,
 .block-toc-rail:has(:focus-visible) .rail-item-label {
-  padding-right: 8px;
+  max-width: 88px;
+  padding-right: 5px;
   opacity: 1;
   transform: translateX(0);
   transition:
-    opacity 0.22s ease 0.08s,
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s,
-    padding-right 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    max-width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease 0.06s,
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1) 0.04s,
+    padding-right 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.16s ease;
 }
 
-.block-toc-rail.is-touch-open .rail-item-bar,
+.block-toc-rail.is-open .rail-item:hover .rail-item-label,
+.block-toc-rail:has(:focus-visible) .rail-item:hover .rail-item-label {
+  transform: translateX(-2px);
+}
+
+.block-toc-rail.is-open .rail-item-bar,
 .block-toc-rail:has(:focus-visible) .rail-item-bar {
-  width: 8px;
+  width: 10px;
   height: 2.5px;
   box-shadow: none;
 }
 
-.block-toc-rail.is-touch-open .rail-item.active .rail-item-bar,
+.block-toc-rail.is-open .rail-item:hover .rail-item-bar,
+.block-toc-rail:has(:focus-visible) .rail-item:hover .rail-item-bar {
+  width: 16px;
+  height: 3px;
+  background: var(--toc-rail-bar-hover);
+}
+
+.block-toc-rail.is-open .rail-item.active .rail-item-bar,
 .block-toc-rail:has(:focus-visible) .rail-item.active .rail-item-bar {
-  width: 14px;
+  width: 16px;
   height: 3px;
   background: var(--toc-rail-bar-active);
-  box-shadow: none;
+  box-shadow: 0 0 8px var(--toc-rail-bar-active-glow);
 }
 
 /* ── Grid Sections (2-Column Elevated Translucent White Cards, Left-to-Right Row Order) ── */
@@ -2430,9 +2195,9 @@ onBeforeUnmount(() => {
 .multi-tune-badge {
   font-size: 0.72rem;
   font-weight: 600;
-  color: #b45309;
-  background: #fef3c7;
-  border: 1px solid #fde68a;
+  color: var(--ui-badge-warn-text);
+  background: var(--ui-badge-warn-bg);
+  border: 1px solid color-mix(in srgb, var(--ui-badge-warn-text) 28%, transparent);
   padding: 0.06rem 0.42rem;
   border-radius: 99px;
 }
@@ -2455,7 +2220,6 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
 }
 
-.meta-tag,
 .meta-key,
 .meta-chord {
   font-size: 0.76rem;
@@ -2468,24 +2232,6 @@ onBeforeUnmount(() => {
 .meta-chord {
   background: var(--toc-chord-bg);
   color: var(--toc-chord-text);
-}
-
-.quick-proj-btn {
-  border: 1px solid var(--toc-proj-border);
-  background: var(--toc-proj-bg);
-  color: var(--toc-accent);
-  font-size: 0.76rem;
-  font-weight: 600;
-  padding: 0.2rem 0.55rem;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.quick-proj-btn:hover {
-  background: var(--toc-accent);
-  border-color: var(--toc-accent);
-  color: var(--toc-proj-hover-text);
 }
 
 /* ── Morphing Right Control Capsule (Closed Pill -> Expanded Card Extending to Bottom) ── */
@@ -2597,6 +2343,55 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
+/* 2-Layer Horizontal Slide-In Drill-Down Track */
+.console-drill-viewport {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  position: relative;
+}
+
+.console-drill-track {
+  display: flex;
+  width: 200%;
+  height: 100%;
+  transform: translateX(0);
+  will-change: transform;
+  transition: transform 0.32s var(--ui-ease);
+}
+
+.console-drill-track.is-level-2 {
+  transform: translateX(-50%);
+}
+
+.console-drill-pane {
+  flex: 0 0 50%;
+  width: 50%;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sidebar-brand-sub {
+  padding: 0 0.95rem 0 0.55rem;
+}
+
+.sub-back-btn {
+  padding: 0 0.5rem 0 0.25rem;
+  gap: 0.15rem;
+}
+
+.sub-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--toc-heading);
+  letter-spacing: 0.02em;
+}
+
 .brand-left {
   display: flex;
   align-items: center;
@@ -2626,62 +2421,18 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.sidebar-icon-btn {
-  width: 32px;
-  height: 32px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--toc-pill-text);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-}
-
-.sidebar-icon-btn:hover {
-  background: var(--toc-pill-hover-bg);
-  color: var(--toc-pill-hover-text);
-}
-
-.sidebar-icon-btn.active {
-  background: var(--toc-pill-active-bg);
-  border-color: var(--toc-pill-active-border);
-  color: var(--toc-pill-hover-text);
-}
-
-.sidebar-close-btn {
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--toc-muted);
-  font-size: 1.38rem;
-  line-height: 1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.15s, color 0.15s;
-}
-
-.sidebar-close-btn:hover {
-  background: var(--toc-hover-subtle);
-  color: var(--toc-heading);
-}
-
 .sidebar-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0.9rem 1.05rem 1.05rem;
+  padding: 0.95rem 1.05rem 1.05rem;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+  gap: 1.05rem;
+}
+
+.sidebar-body-root {
+  gap: 1.15rem;
 }
 
 .sidebar-section {
@@ -2697,104 +2448,7 @@ onBeforeUnmount(() => {
   letter-spacing: 0.03em;
 }
 
-/* Search & Category inside Sidebar */
-.search-field {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.search-icon {
-  position: absolute;
-  left: 11px;
-  color: var(--toc-muted);
-  pointer-events: none;
-}
-
-.search-input {
-  width: 100%;
-  height: 38px;
-  padding: 0 2rem 0 2.05rem;
-  border: 1px solid var(--toc-surface-border);
-  border-radius: 9px;
-  background: var(--toc-surface);
-  font-size: 0.86rem;
-  color: var(--toc-text);
-  outline: none;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-
-.search-input::placeholder {
-  color: var(--toc-muted);
-}
-
-.search-input:focus {
-  border-color: var(--toc-accent);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
-}
-
-.search-input::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-}
-
-.search-clear {
-  position: absolute;
-  right: 7px;
-  width: 22px;
-  height: 22px;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--toc-muted);
-  font-size: 1rem;
-  line-height: 1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.search-clear:hover {
-  background: var(--toc-hover-subtle);
-  color: var(--toc-text);
-}
-
-.search-kbd {
-  position: absolute;
-  right: 8px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--toc-surface-border);
-  background: var(--toc-surface-subtle);
-  color: var(--toc-muted);
-  font-size: 0.72rem;
-  font-family: inherit;
-  pointer-events: none;
-}
-
-.select-wrap {
-  position: relative;
-}
-
-.cat-select {
-  width: 100%;
-  height: 36px;
-  padding: 0 0.72rem;
-  border: 1px solid var(--toc-surface-border);
-  border-radius: 9px;
-  background: var(--toc-surface);
-  font-size: 0.85rem;
-  color: var(--toc-text);
-  cursor: pointer;
-  outline: none;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-
-.cat-select:focus {
-  border-color: var(--toc-accent);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
-}
-
+/* Search status inside Sidebar */
 .filter-status {
   display: flex;
   align-items: center;
@@ -2804,108 +2458,10 @@ onBeforeUnmount(() => {
   padding: 0 2px;
 }
 
-.filter-reset-link {
-  border: none;
-  background: transparent;
-  color: var(--toc-accent);
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0;
-}
-
-.filter-reset-link:hover {
-  text-decoration: underline;
-}
-
-/* Book Selector List */
-.book-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.book-nav-item {
-  width: 100%;
-  padding: 0.58rem 0.78rem;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--toc-text);
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  text-align: left;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-}
-
-.book-nav-item:hover:not(.active) {
-  background: var(--toc-hover-subtle);
-}
-
-.book-nav-item.active {
-  background: var(--toc-active-soft-bg);
-  color: var(--toc-accent);
-  border-color: var(--toc-active-soft-border);
-}
-
-.book-nav-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.book-nav-count {
-  flex-shrink: 0;
+.compact-ghost {
+  height: 24px;
+  padding: 0 0.4rem;
   font-size: 0.75rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  padding: 0.1rem 0.48rem;
-  border-radius: 99px;
-  background: var(--toc-count-bg);
-  color: var(--toc-muted);
-}
-
-.book-nav-item.active .book-nav-count {
-  background: var(--toc-count-active-bg);
-  color: var(--toc-accent);
-}
-
-/* Quick Jump Pills */
-.quick-jump-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.42rem;
-}
-
-.jump-pill {
-  padding: 0.3rem 0.66rem;
-  border-radius: 99px;
-  border: 1px solid var(--toc-surface-border);
-  background: var(--toc-surface);
-  color: var(--toc-muted);
-  font-size: 0.78rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.jump-pill:hover:not(.active) {
-  border-color: var(--toc-accent);
-  color: var(--toc-accent);
-  background: var(--toc-hover-subtle);
-}
-
-.jump-pill.active {
-  background: var(--toc-active-soft-bg);
-  border-color: var(--toc-active-soft-border);
-  color: var(--toc-accent);
 }
 
 /* Global Settings Card inside Capsule */
@@ -2913,49 +2469,11 @@ onBeforeUnmount(() => {
   background: var(--toc-surface-card);
   border: 1px solid var(--toc-surface-border);
   border-radius: 13px;
-  padding: 0.78rem 0.85rem;
+  padding: 0.85rem 0.9rem;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
   display: flex;
   flex-direction: column;
-  gap: 0.62rem;
-}
-
-.controls-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.controls-card-title {
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--toc-heading);
-}
-
-.saved-badge {
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--toc-chord-text);
-  background: var(--toc-chord-bg);
-  padding: 0.1rem 0.45rem;
-  border-radius: 99px;
-}
-
-.reset-prefs-btn {
-  border: none;
-  background: transparent;
-  color: var(--toc-accent);
-  font-size: 0.74rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0.1rem 0.25rem;
-  border-radius: 4px;
-  transition: background 0.15s;
-}
-
-.reset-prefs-btn:hover {
-  background: var(--toc-active-soft-bg);
+  gap: 0.82rem;
 }
 
 .control-block {
@@ -2964,11 +2482,9 @@ onBeforeUnmount(() => {
   gap: 0.3rem;
 }
 
-.theme-seg-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.28rem;
+.theme-seg :deep(.ui-seg-item) {
+  padding: 0 0.38rem;
+  gap: 0.24rem;
 }
 
 .theme-dot {
@@ -2979,124 +2495,19 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.zoom-control {
-  display: flex;
-  align-items: center;
-  padding: 3px;
-  border-radius: 9px;
-  background: var(--toc-surface-subtle);
-  gap: 2px;
-}
-
-.zoom-control.flex-1 {
+.flex-1 {
   flex: 1;
 }
 
-.zoom-step-btn,
-.zoom-val-btn {
-  height: 30px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--toc-muted);
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-
-.zoom-step-btn {
-  width: 34px;
-  flex-shrink: 0;
-}
-
-.zoom-val-btn {
-  flex: 1;
-  background: var(--toc-surface);
-  color: var(--toc-text);
-  font-variant-numeric: tabular-nums;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-}
-
-.zoom-step-btn:hover:not(:disabled) {
-  background: var(--toc-hover-subtle);
-  color: var(--toc-text);
-}
-
-.zoom-step-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.zoom-val-btn:hover {
-  color: var(--toc-accent);
-}
-
-.toggle-pill-btn {
-  height: 36px;
-  padding: 0 0.68rem;
-  border-radius: 9px;
-  border: 1px solid var(--toc-surface-border);
-  background: var(--toc-surface);
-  color: var(--toc-muted);
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s;
-}
-
-.toggle-pill-btn:hover {
-  border-color: var(--toc-accent);
-  color: var(--toc-accent);
-  background: var(--toc-hover-subtle);
-}
-
-.toggle-pill-btn.active {
-  background: var(--toc-active-soft-bg);
-  border-color: var(--toc-active-soft-border);
-  color: var(--toc-accent);
+.zoom-step {
+  flex: 0 0 54px;
+  padding: 0;
 }
 
 .control-caption {
   font-size: 0.74rem;
   color: var(--toc-muted);
   font-weight: 500;
-}
-
-.segmented-control {
-  display: flex;
-  padding: 3px;
-  border-radius: 9px;
-  background: var(--toc-surface-subtle);
-  gap: 2px;
-}
-
-.segmented-control.flex-1 {
-  flex: 1;
-}
-
-.seg-btn {
-  flex: 1;
-  height: 30px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--toc-muted);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
-}
-
-.seg-btn:hover:not(.active) {
-  color: var(--toc-text);
-}
-
-.seg-btn.active {
-  background: var(--toc-surface);
-  color: var(--toc-accent);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
 }
 
 .control-row {
@@ -3150,27 +2561,9 @@ onBeforeUnmount(() => {
 }
 
 /* ── Tune selector modal ── */
-.tune-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  background: var(--toc-backdrop);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-}
-
 .tune-modal {
-  width: 100%;
   max-width: 440px;
-  background: var(--toc-modal-bg);
-  color: var(--toc-text);
-  border-radius: 14px;
   padding: 1.2rem 1.25rem 1.05rem;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
-  border: 1px solid var(--toc-modal-border);
 }
 
 .tune-modal-header {
@@ -3203,28 +2596,6 @@ onBeforeUnmount(() => {
   font-weight: 700;
   color: var(--toc-heading);
   line-height: 1.3;
-}
-
-.tune-close-btn {
-  flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: var(--toc-muted);
-  font-size: 1.35rem;
-  line-height: 1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.15s, color 0.15s;
-}
-
-.tune-close-btn:hover {
-  background: var(--toc-hover-subtle);
-  color: var(--toc-text);
 }
 
 .tune-modal-desc {
@@ -3349,22 +2720,6 @@ onBeforeUnmount(() => {
   color: var(--toc-muted);
 }
 
-.tune-cancel-btn {
-  padding: 0.35rem 0.85rem;
-  border-radius: 6px;
-  border: 1px solid var(--toc-surface-border);
-  background: var(--toc-surface);
-  color: var(--toc-text);
-  font-size: 0.84rem;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.tune-cancel-btn:hover {
-  background: var(--toc-hover-subtle);
-  border-color: var(--toc-accent);
-}
-
 .modal-fade-enter-active,
 .modal-fade-leave-active,
 .fade-fast-enter-active,
@@ -3391,22 +2746,6 @@ onBeforeUnmount(() => {
   color: var(--toc-muted);
   gap: 0.85rem;
   text-align: center;
-}
-
-.reset-btn {
-  padding: 0.45rem 1.1rem;
-  border-radius: 8px;
-  border: 1px solid var(--toc-accent);
-  background: var(--toc-surface);
-  color: var(--toc-accent);
-  cursor: pointer;
-  font-size: 0.88rem;
-  font-weight: 600;
-}
-
-.reset-btn:hover {
-  background: var(--toc-accent);
-  color: var(--toc-badge-contrast);
 }
 
 .error-text {
@@ -3449,7 +2788,8 @@ onBeforeUnmount(() => {
   }
 
   .block-toc-rail {
-    right: 8px;
+    right: 4px;
+    width: 28px;
   }
 
   .toc-grid-sections {
@@ -3504,13 +2844,13 @@ onBeforeUnmount(() => {
   }
 
   .block-toc-rail {
-    right: 4px;
-    width: 28px;
-    padding: 8px 4px;
+    right: 2px;
+    width: 24px;
+    padding: 6px 3px;
   }
 
   .rail-item {
-    height: 11px;
+    height: 12px;
   }
 
   .rail-item-bar {
@@ -3534,10 +2874,6 @@ onBeforeUnmount(() => {
   .toc-btn {
     height: 40px;
   }
-
-  .item-meta .meta-tag {
-    display: none;
-  }
 }
 
 .meta-bitmap {
@@ -3545,33 +2881,8 @@ onBeforeUnmount(() => {
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 99px;
-  background: #fef3c7;
-  color: #b45309;
+  background: var(--ui-badge-warn-bg);
+  color: var(--ui-badge-warn-text);
   flex-shrink: 0;
-}
-
-.book-fmt-tag {
-  display: inline-block;
-  margin-left: 5px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-size: 10.5px;
-  font-weight: 600;
-  vertical-align: middle;
-}
-
-.book-fmt-tag.bitmap {
-  background: #fef3c7;
-  color: #b45309;
-}
-
-.book-fmt-tag.hybrid {
-  background: #dcfce7;
-  color: #15803d;
-}
-
-.book-nav-item.active .book-fmt-tag {
-  background: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
 }
 </style>

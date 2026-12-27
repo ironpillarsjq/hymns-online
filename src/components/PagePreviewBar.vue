@@ -107,8 +107,6 @@ function onThumbnailClick(pageNum) {
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
 }
 
 .thumbnail {
@@ -131,8 +129,8 @@ function onThumbnailClick(pageNum) {
 }
 
 .thumbnail--active {
-  border-color: #7cc4ff;
-  box-shadow: 0 0 0 2px rgba(124, 196, 255, 0.5);
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-accent) 45%, transparent);
 }
 
 .thumbnail__svg {
@@ -149,7 +147,7 @@ function onThumbnailClick(pageNum) {
 
 .thumbnail__bmp {
   width: 100%;
-  background: #ffffff;
+  background: var(--score-bg);
   min-height: 76px;
   display: flex;
   align-items: center;
@@ -168,8 +166,8 @@ function onThumbnailClick(pageNum) {
   text-align: center;
   font-size: 12px;
   font-weight: 600;
-  color: #64748b;
-  background: #f1f5f9;
+  color: var(--ui-text-muted);
+  background: var(--ui-surface-subtle);
 }
 
 .thumbnail__label {

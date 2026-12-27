@@ -1,0 +1,976 @@
+/* ==========================================================================
+ * 诗幕 (HymnFlow) — Global Unified UI Control Primitives
+ * Strictly bounded finite control families:
+ *   1. Buttons:  .ui-btn-primary | .ui-btn-secondary | .ui-btn-ghost | .ui-btn-icon
+ *   2. Segmented & Stepper: .ui-segmented + .ui-seg-item (+ .ui-seg-val)
+ *   3. Inputs & Search: .ui-field + .ui-input
+ *   4. Morphing Capsule Select: <UiSelect> (.ui-select-trigger + .ui-select-capsule)
+ *   5. Modals: .ui-modal-backdrop + .ui-modal
+ *   6. Drill-down Nav Row: .ui-nav-row
+ * ========================================================================== */
+
+/* ── 1. Buttons (4 strict variants × 2 sizes: md=36px, sm=30px) ── */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  height: var(--ui-ctrl-h-md);
+  padding: 0 0.85rem;
+  border-radius: var(--ui-radius-md);
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background var(--ui-duration-fast) ease,
+    border-color var(--ui-duration-fast) ease,
+    color var(--ui-duration-fast) ease,
+    box-shadow var(--ui-duration-fast) ease,
+    transform 0.12s ease;
+}
+
+.ui-btn.ui-sm {
+  height: var(--ui-ctrl-h-sm);
+  padding: 0 0.65rem;
+  border-radius: var(--ui-radius-sm);
+  font-size: 0.78rem;
+}
+
+.ui-btn:focus-visible,
+.ui-btn-icon:focus-visible,
+.ui-seg-item:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+
+.ui-btn:disabled,
+.ui-btn-icon:disabled,
+.ui-seg-item:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Variant A: Primary Button (high-emphasis single CTA) */
+.ui-btn-primary {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent-contrast);
+}
+
+.ui-btn-primary:hover {
+  background: var(--ui-accent-hover);
+  border-color: var(--ui-accent-hover);
+}
+
+.ui-btn-primary:active {
+  transform: scale(0.98);
+}
+
+/* Variant B: Secondary / Toggle Button (standard outlined control) */
+.ui-btn-secondary {
+  background: var(--ui-surface);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+}
+
+.ui-btn-secondary:hover {
+  background: var(--ui-surface-hover);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.ui-btn-secondary.active {
+  background: var(--ui-accent-soft-bg);
+  border-color: var(--ui-accent-soft-border);
+  color: var(--ui-accent);
+}
+
+.ui-btn-secondary:active {
+  transform: scale(0.98);
+}
+
+/* Variant C: Ghost / Text Action Button (low-emphasis utility) */
+.ui-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ui-text-muted);
+}
+
+.ui-btn-ghost:hover {
+  background: var(--ui-surface-hover);
+  color: var(--ui-accent);
+}
+
+.ui-btn-ghost.is-accent {
+  color: var(--ui-accent);
+}
+
+/* Variant D: Icon Button (preferred icon-first primitive) */
+.ui-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ui-ctrl-h-md);
+  height: var(--ui-ctrl-h-md);
+  padding: 0;
+  border-radius: var(--ui-radius-md);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background var(--ui-duration-fast) ease,
+    border-color var(--ui-duration-fast) ease,
+    color var(--ui-duration-fast) ease,
+    box-shadow var(--ui-duration-fast) ease,
+    transform 0.14s var(--ui-ease);
+}
+
+.ui-btn-icon.ui-sm {
+  width: var(--ui-ctrl-h-sm);
+  height: var(--ui-ctrl-h-sm);
+  border-radius: var(--ui-radius-sm);
+}
+
+.ui-btn-icon.is-round {
+  border-radius: var(--ui-radius-pill);
+}
+
+.ui-btn-icon:hover {
+  background: var(--ui-surface-hover);
+  color: var(--ui-accent);
+}
+
+.ui-btn-icon.active {
+  background: var(--ui-accent-soft-bg);
+  border-color: var(--ui-accent-soft-border);
+  color: var(--ui-accent);
+}
+
+.ui-btn-icon:active {
+  transform: scale(0.94);
+}
+
+.ui-btn-icon.is-glass {
+  background: var(--ui-surface-glass);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.08);
+}
+
+.ui-btn-icon.is-glass:hover {
+  background: var(--ui-surface);
+  border-color: var(--ui-accent-soft-border);
+  color: var(--ui-accent);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+}
+
+/* ── 2. Segmented Control & Stepper (unified track + elevated active pill) ── */
+.ui-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
+  border: 1px solid transparent;
+  gap: 2px;
+}
+
+.ui-segmented.is-block {
+  display: flex;
+  width: 100%;
+}
+
+.ui-segmented.ui-sm {
+  padding: 2px;
+  border-radius: var(--ui-radius-sm);
+}
+
+.ui-seg-item {
+  flex: 1 1 auto;
+  height: var(--ui-ctrl-h-sm);
+  padding: 0 0.6rem;
+  border: none;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text-muted);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  transition:
+    background var(--ui-duration-fast) ease,
+    color var(--ui-duration-fast) ease,
+    box-shadow var(--ui-duration-fast) ease;
+}
+
+.ui-segmented.ui-sm .ui-seg-item {
+  height: 26px;
+  padding: 0 0.55rem;
+  border-radius: 5px;
+  font-size: 0.78rem;
+}
+
+.ui-seg-item:hover:not(.active) {
+  color: var(--ui-text);
+  background: var(--ui-surface-hover);
+}
+
+.ui-seg-item.active {
+  background: var(--ui-surface);
+  color: var(--ui-accent);
+  box-shadow: var(--ui-seg-shadow);
+}
+
+.ui-seg-val {
+  flex: 1 1 auto;
+  min-width: 44px;
+  height: var(--ui-ctrl-h-sm);
+  padding: 0 0.5rem;
+  border: none;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--ui-seg-shadow);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color var(--ui-duration-fast) ease;
+}
+
+.ui-segmented.ui-sm .ui-seg-val {
+  height: 26px;
+  border-radius: 5px;
+}
+
+.ui-seg-val:hover {
+  color: var(--ui-accent);
+}
+
+/* ── 3. Unified Input & Search Field ── */
+.ui-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.ui-field-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--ui-text-muted);
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ui-input {
+  width: 100%;
+  height: var(--ui-ctrl-h-md);
+  padding: 0 0.78rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 0.86rem;
+  outline: none;
+  transition:
+    border-color var(--ui-duration-fast) ease,
+    box-shadow var(--ui-duration-fast) ease,
+    background var(--ui-duration-fast) ease;
+}
+
+.ui-input::placeholder {
+  color: var(--ui-text-muted);
+}
+
+.ui-input:hover:not(:focus) {
+  border-color: var(--ui-border-strong);
+}
+
+.ui-input:focus {
+  border-color: var(--ui-accent);
+  box-shadow: var(--ui-focus-ring);
+}
+
+.ui-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.ui-field.has-leading-icon .ui-input {
+  padding-left: 2.05rem;
+}
+
+.ui-field.has-trailing .ui-input {
+  padding-right: 2.05rem;
+}
+
+.ui-field-clear {
+  position: absolute;
+  right: 7px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--ui-duration-fast) ease, color var(--ui-duration-fast) ease;
+}
+
+.ui-field-clear:hover {
+  background: var(--ui-surface-hover);
+  color: var(--ui-text);
+}
+
+.ui-field-kbd {
+  position: absolute;
+  right: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text-muted);
+  font-size: 0.72rem;
+  font-family: inherit;
+  pointer-events: none;
+}
+
+/* ── 4. Morphing Capsule Select / Dropdown (<UiSelect>) ── */
+.ui-select-root {
+  display: inline-flex;
+  position: relative;
+  vertical-align: middle;
+}
+
+.ui-select-root.is-block {
+  display: flex;
+  width: 100%;
+}
+
+.ui-select-root.is-segment {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.ui-select-seg-trigger {
+  width: 100%;
+  gap: 0.22rem;
+}
+
+.ui-select-seg-trigger.is-morphing {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ui-select-seg-trigger .ui-select-chevron {
+  color: currentColor;
+  opacity: 0.72;
+}
+
+.ui-select-seg-trigger:hover .ui-select-chevron {
+  color: currentColor;
+  opacity: 1;
+  transform: translateY(1px);
+}
+
+.ui-select-seg-label {
+  white-space: nowrap;
+}
+
+.ui-select-placeholder-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.ui-select-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  flex-shrink: 0;
+}
+
+.ui-select-head-main,
+.ui-select-option-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ui-select-option-main .ui-select-swatch,
+.ui-select-head-main .ui-select-swatch {
+  width: 10px;
+  height: 10px;
+}
+
+.ui-select-trigger {
+  width: 100%;
+  height: var(--ui-ctrl-h-md);
+  padding: 0 0.72rem 0 0.92rem;
+  border-radius: var(--ui-radius-pill);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-select-shadow);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background var(--ui-duration-fast) ease,
+    border-color var(--ui-duration-fast) ease,
+    color var(--ui-duration-fast) ease,
+    box-shadow 0.2s var(--ui-ease),
+    transform 0.16s var(--ui-ease);
+}
+
+.ui-select-trigger.ui-sm {
+  height: var(--ui-ctrl-h-sm);
+  padding: 0 0.56rem 0 0.78rem;
+  font-size: 0.78rem;
+  gap: 0.38rem;
+}
+
+.ui-select-trigger:hover:not(:disabled) {
+  background: var(--ui-surface-hover);
+  border-color: var(--ui-accent-soft-border);
+  color: var(--ui-text-strong);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+.ui-select-trigger:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.ui-select-trigger:focus-visible {
+  outline: none;
+  border-color: var(--ui-accent);
+  box-shadow: var(--ui-focus-ring);
+}
+
+.ui-select-trigger:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ui-select-trigger.is-morphing {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ui-select-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-select-label.is-placeholder {
+  color: var(--ui-text-muted);
+  font-weight: 500;
+}
+
+.ui-select-trigger-meta {
+  flex-shrink: 0;
+  padding: 0.12rem 0.46rem;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text-muted);
+  font-size: 0.71rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.ui-select-chevron {
+  flex-shrink: 0;
+  color: var(--ui-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    transform 0.32s var(--ui-ease),
+    color var(--ui-duration-fast) ease;
+}
+
+.ui-select-trigger:hover .ui-select-chevron {
+  color: var(--ui-accent);
+  transform: translateY(1px);
+}
+
+/* Morphing Expanded Capsule Portal */
+.ui-select-capsule {
+  position: fixed;
+  z-index: 95;
+  box-sizing: border-box;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--ui-select-shadow);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  color: var(--ui-text);
+  will-change: top, left, width, height, border-radius;
+  transition:
+    top 0.34s var(--ui-ease),
+    left 0.34s var(--ui-ease),
+    width 0.34s var(--ui-ease),
+    height 0.34s var(--ui-ease),
+    border-radius 0.34s var(--ui-ease),
+    box-shadow 0.32s var(--ui-ease),
+    border-color 0.24s ease,
+    background-color 0.24s ease;
+}
+
+.ui-select-capsule.is-expanded {
+  background: var(--ui-select-glass);
+  border-color: var(--ui-accent-soft-border);
+  box-shadow: var(--ui-select-open-shadow);
+}
+
+.ui-select-capsule.is-closing {
+  transition:
+    top 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    left 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    width 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    height 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    border-radius 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow 0.22s ease,
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.ui-select-capsule.opens-up {
+  flex-direction: column-reverse;
+}
+
+.ui-select-head {
+  width: 100%;
+  height: calc(var(--ui-ctrl-h-md) - 2px);
+  padding: 0 0.72rem 0 0.92rem;
+  border: none;
+  background: transparent;
+  color: var(--ui-text-strong);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--ui-duration-fast) ease;
+}
+
+.ui-select-capsule.ui-sm .ui-select-head {
+  height: calc(var(--ui-ctrl-h-sm) - 2px);
+  padding: 0 0.56rem 0 0.78rem;
+  font-size: 0.78rem;
+  gap: 0.38rem;
+}
+
+.ui-select-capsule.is-expanded .ui-select-head {
+  color: var(--ui-accent);
+}
+
+.ui-select-capsule.is-expanded .ui-select-chevron {
+  color: var(--ui-accent);
+  transform: rotate(180deg);
+}
+
+.ui-select-divider {
+  height: 1px;
+  margin: 0 0.72rem;
+  background: var(--ui-select-divider);
+  flex-shrink: 0;
+  opacity: 0;
+  transform: scaleX(0.35);
+  transform-origin: center;
+  transition:
+    opacity 0.22s ease 0.04s,
+    transform 0.28s var(--ui-ease) 0.03s;
+}
+
+.ui-select-capsule.is-expanded .ui-select-divider {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.ui-select-capsule.is-closing .ui-select-divider {
+  opacity: 0;
+  transform: scaleX(0.5);
+  transition: opacity 0.12s ease, transform 0.14s ease;
+}
+
+.ui-select-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.34rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  overscroll-behavior: contain;
+}
+
+.ui-select-capsule.ui-sm .ui-select-list {
+  padding: 0.28rem;
+  gap: 0.16rem;
+}
+
+.ui-select-option {
+  width: 100%;
+  min-height: 34px;
+  padding: 0.42rem 0.68rem;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-pill);
+  background: transparent;
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.96);
+  transition:
+    opacity 0.2s ease,
+    transform 0.26s var(--ui-ease),
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.ui-select-capsule.opens-up .ui-select-option {
+  transform: translateY(6px) scale(0.96);
+}
+
+.ui-select-capsule.ui-sm .ui-select-option {
+  min-height: 28px;
+  padding: 0.3rem 0.62rem;
+  font-size: 0.78rem;
+  gap: 0.4rem;
+}
+
+.ui-select-capsule.is-expanded .ui-select-option {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition-delay: calc(40ms + var(--opt-delay, 0ms)), calc(40ms + var(--opt-delay, 0ms)), 0ms, 0ms, 0ms;
+}
+
+.ui-select-capsule.is-closing .ui-select-option {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.97);
+  transition: opacity 0.12s ease, transform 0.14s ease;
+  transition-delay: 0ms;
+}
+
+.ui-select-capsule.opens-up.is-closing .ui-select-option {
+  transform: translateY(4px) scale(0.97);
+}
+
+.ui-select-option:hover:not(:disabled),
+.ui-select-option.is-highlighted:not(:disabled) {
+  background: var(--ui-surface-hover);
+  color: var(--ui-text-strong);
+}
+
+.ui-select-option.is-active {
+  background: var(--ui-accent-soft-bg);
+  border-color: var(--ui-accent-soft-border);
+  color: var(--ui-accent);
+  font-weight: 600;
+}
+
+.ui-select-option.is-just-picked {
+  transform: scale(0.975) !important;
+  background: var(--ui-accent-soft-bg);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.ui-select-option:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ui-select-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-select-option-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  flex-shrink: 0;
+}
+
+.ui-select-option-meta {
+  padding: 0.1rem 0.44rem;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.ui-select-option.is-active .ui-select-option-meta {
+  background: var(--ui-surface);
+  color: var(--ui-accent);
+}
+
+.ui-select-check {
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ui-accent);
+  opacity: 0;
+  transform: scale(0.45);
+  transition:
+    opacity 0.18s ease,
+    transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.ui-select-option.is-active .ui-select-check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Fallback legacy native select pill styling */
+.ui-select {
+  width: 100%;
+  height: var(--ui-ctrl-h-md);
+  padding: 0 2rem 0 0.9rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-pill);
+  background-color: var(--ui-surface);
+  background-image: var(--ui-select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.72rem center;
+  background-size: 14px 14px;
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  transition:
+    border-color var(--ui-duration-fast) ease,
+    box-shadow var(--ui-duration-fast) ease,
+    background-color var(--ui-duration-fast) ease;
+}
+
+.ui-select.ui-sm {
+  width: auto;
+  height: var(--ui-ctrl-h-sm);
+  padding: 0 1.8rem 0 0.75rem;
+  border-radius: var(--ui-radius-pill);
+  background-position: right 0.55rem center;
+  font-size: 0.78rem;
+}
+
+.ui-select:hover:not(:focus) {
+  border-color: var(--ui-accent-soft-border);
+}
+
+.ui-select:focus {
+  border-color: var(--ui-accent);
+  box-shadow: var(--ui-focus-ring);
+}
+
+.ui-select option {
+  background: var(--ui-option-bg);
+  color: var(--ui-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-select-capsule,
+  .ui-select-capsule.is-closing,
+  .ui-select-option,
+  .ui-select-divider,
+  .ui-select-chevron,
+  .ui-select-check {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+/* ── 5. Unified Modal Surface ── */
+.ui-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: var(--ui-backdrop);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.ui-modal {
+  width: 100%;
+  background: var(--ui-modal-bg);
+  color: var(--ui-text);
+  border-radius: var(--ui-radius-lg);
+  border: 1px solid var(--ui-modal-border);
+  box-shadow: var(--ui-modal-shadow);
+}
+
+/* ── 6. Drill-down Navigation Row (Level 1 -> Level 2 entry) ── */
+.ui-nav-row {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.5rem 0.72rem;
+  border-radius: var(--ui-radius-md);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background var(--ui-duration-fast) ease,
+    border-color var(--ui-duration-fast) ease,
+    color var(--ui-duration-fast) ease,
+    box-shadow var(--ui-duration-fast) ease;
+}
+
+.ui-nav-row:hover {
+  background: var(--ui-surface-hover);
+  border-color: var(--ui-accent-soft-border);
+  color: var(--ui-accent);
+}
+
+.ui-nav-row:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+
+.ui-nav-row-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.ui-nav-row-icon {
+  flex-shrink: 0;
+  color: var(--ui-text-muted);
+  display: inline-flex;
+  align-items: center;
+  transition: color var(--ui-duration-fast) ease;
+}
+
+.ui-nav-row:hover .ui-nav-row-icon {
+  color: var(--ui-accent);
+}
+
+.ui-nav-row-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-nav-row-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  min-width: 0;
+  color: var(--ui-text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.ui-nav-row-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-accent);
+  flex-shrink: 0;
+}
+
+.ui-nav-row-chevron {
+  flex-shrink: 0;
+  color: var(--ui-text-muted);
+  display: inline-flex;
+  align-items: center;
+  transition: transform var(--ui-duration-fast) var(--ui-ease), color var(--ui-duration-fast) ease;
+}
+
+.ui-nav-row:hover .ui-nav-row-chevron {
+  color: var(--ui-accent);
+  transform: translateX(2px);
+}

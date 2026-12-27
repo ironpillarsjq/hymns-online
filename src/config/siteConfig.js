@@ -4,9 +4,10 @@
  * and falls back safely to built-in defaults if missing.
  */
 
+import { VALID_THEMES, VALID_READING_THEMES } from './themes.js'
+
 export const VALID_MODES = ['regular', 'big', 'projection']
-export const VALID_THEMES = ['light', 'sepia', 'dark', 'projection']
-export const VALID_READING_THEMES = ['light', 'sepia', 'dark']
+export { VALID_THEMES, VALID_READING_THEMES }
 
 export const DEFAULT_SITE_CONFIG = Object.freeze({
   configVersion: 1,
@@ -15,7 +16,7 @@ export const DEFAULT_SITE_CONFIG = Object.freeze({
     defaultBookId: 31,
     defaultLayoutMode: 'grid',
     defaultOpenMode: 'regular',
-    enabledModes: ['regular', 'big', 'projection'],
+    enabledModes: ['regular', 'projection'],
     hoverDelayMs: 450,
     mergeMultiTune: true,
   },

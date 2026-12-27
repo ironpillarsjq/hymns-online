@@ -1,0 +1,354 @@
+/* ==========================================================================
+ * 诗幕 (HymnFlow) — Unified Global Design Tokens
+ *
+ * Two-Layer Architecture:
+ *   Layer 1 (Seeds):   Each of the 5 themes declares ONLY its 10 core colors:
+ *                      7 UI seeds (--t-bg, --t-surface, --t-border, --t-text,
+ *                      --t-text-strong, --t-text-muted, --t-accent) +
+ *                      3 Score seeds (--t-score-bg, --t-score-lyric, --t-score-accent).
+ *   Layer 2 (Derived): All semantic UI surfaces, hovers, frosted glass, borders,
+ *                      shadows, gradients, and rings are derived once via color-mix().
+ *
+ * Kept strictly in sync with `src/config/themes.js`.
+ * ========================================================================== */
+
+/* ── Layer 1: 5 Themes × 10 Core Seed Colors ── */
+
+/* 1. Light (白 · 晴空轻白) — Default */
+:root {
+  --t-bg: #f6faff;
+  --t-surface: #ffffff;
+  --t-border: #d5dfee;
+  --t-text: #1e293b;
+  --t-text-strong: #142c52;
+  --t-text-muted: #64748b;
+  --t-accent: #2b5ea7;
+
+  --t-score-bg: #ffffff;
+  --t-score-lyric: #1b3e94;
+  --t-score-accent: #c62828;
+
+  --t-accent-contrast: #ffffff;
+  --t-tile-hover: var(--t-text-strong);
+}
+
+/* 2. Pink (粉 · 淡樱浅粉) */
+:root[data-theme='pink'] {
+  --t-bg: #fff8fa;
+  --t-surface: #ffffff;
+  --t-border: #f0d7e0;
+  --t-text: #36252c;
+  --t-text-strong: #4a2535;
+  --t-text-muted: #856874;
+  --t-accent: #c2567c;
+
+  --t-score-bg: #fffbfd;
+  --t-score-lyric: #7a2e4d;
+  --t-score-accent: #c9446b;
+
+  --t-accent-contrast: #ffffff;
+  --t-tile-hover: var(--t-accent);
+}
+
+/* 3. Sepia (纸 · 暖调宣纸) */
+:root[data-theme='sepia'] {
+  --t-bg: #f4ede0;
+  --t-surface: #fcf9f2;
+  --t-border: #dfd2ba;
+  --t-text: #3b2d1f;
+  --t-text-strong: #352516;
+  --t-text-muted: #7c6a57;
+  --t-accent: #9c6a37;
+
+  --t-score-bg: #faf6ee;
+  --t-score-lyric: #2c241b;
+  --t-score-accent: #a33e24;
+
+  --t-accent-contrast: #ffffff;
+  --t-tile-hover: var(--t-accent);
+}
+
+/* 4. Dark (夜 · 深邃海蓝) */
+:root[data-theme='dark'] {
+  --t-bg: #0d121c;
+  --t-surface: #182133;
+  --t-border: #2a3852;
+  --t-text: #e6edf7;
+  --t-text-strong: #f1f6ff;
+  --t-text-muted: #8fa2bf;
+  --t-accent: #6aa8ff;
+
+  --t-score-bg: #141820;
+  --t-score-lyric: #e3e8f1;
+  --t-score-accent: #f08c6a;
+
+  --t-accent-contrast: #ffffff;
+  --t-tile-hover: var(--t-accent);
+}
+
+/* 5. Projection (幕 · 剧场黑金) */
+:root[data-theme='projection'] {
+  --t-bg: #0a0d14;
+  --t-surface: #161b28;
+  --t-border: #293145;
+  --t-text: #f1f5f9;
+  --t-text-strong: #fafcff;
+  --t-text-muted: #94a0b8;
+  --t-accent: #ffd166;
+
+  --t-score-bg: #0e121a;
+  --t-score-lyric: #fff7e0;
+  --t-score-accent: #ffd166;
+
+  --t-accent-contrast: #141820;
+  --t-tile-hover: var(--t-accent);
+}
+
+/* ── Layer 2: Derived Semantic Tokens (Light Scheme Default) ── */
+:root {
+  /* Legacy Core Aliases (single source from seeds) */
+  --color-primary: var(--t-accent);
+  --color-primary-hover: var(--ui-accent-hover);
+  --color-secondary: var(--t-text-muted);
+  --color-light: var(--t-border);
+  --color-very-light: var(--t-bg);
+  --color-background: var(--t-bg);
+  --color-text: var(--t-text);
+  --color-text-light: var(--t-text-muted);
+  --color-error: #d9534f;
+
+  /* Score Canvas Tokens */
+  --score-bg: var(--t-score-bg);
+  --score-lyric: var(--t-score-lyric);
+  --score-accent: var(--t-score-accent);
+
+  /* Semantic UI Control Tokens */
+  --ui-accent: var(--t-accent);
+  --ui-accent-hover: color-mix(in srgb, var(--t-accent) 84%, #000000);
+  --ui-accent-contrast: var(--t-accent-contrast);
+  --ui-accent-soft-bg: color-mix(in srgb, var(--t-accent) 13%, var(--t-surface));
+  --ui-accent-soft-border: color-mix(in srgb, var(--t-accent) 44%, var(--t-surface));
+  --ui-focus-ring: 0 0 0 3px color-mix(in srgb, var(--t-accent) 18%, transparent);
+
+  --ui-text: var(--t-text);
+  --ui-text-strong: var(--t-text-strong);
+  --ui-text-muted: var(--t-text-muted);
+
+  --ui-surface: var(--t-surface);
+  --ui-surface-subtle: color-mix(in srgb, var(--t-border) 38%, var(--t-surface));
+  --ui-surface-hover: color-mix(in srgb, var(--t-accent) 9%, var(--ui-surface-subtle));
+  --ui-surface-glass: color-mix(in srgb, var(--t-surface) 80%, transparent);
+  --ui-surface-card: color-mix(in srgb, var(--t-bg) 55%, var(--t-surface));
+  --ui-border: var(--t-border);
+  --ui-border-strong: color-mix(in srgb, var(--t-border) 76%, var(--t-text));
+  --ui-divider: color-mix(in srgb, var(--t-border) 72%, transparent);
+
+  --ui-modal-bg: var(--t-surface);
+  --ui-modal-border: var(--t-border);
+  --ui-modal-shadow: 0 20px 50px color-mix(in srgb, var(--t-text-strong) 20%, transparent);
+  --ui-backdrop: color-mix(in srgb, var(--t-text-strong) 34%, transparent);
+
+  --ui-seg-shadow: 0 1px 3px color-mix(in srgb, var(--t-text-strong) 12%, transparent);
+  --ui-option-bg: var(--t-surface);
+  --ui-select-glass: color-mix(in srgb, var(--t-surface) 93%, transparent);
+  --ui-select-shadow:
+    0 2px 8px color-mix(in srgb, var(--t-accent) 7%, transparent),
+    0 1px 2px color-mix(in srgb, var(--t-text) 4%, transparent);
+  --ui-select-open-shadow:
+    0 16px 36px color-mix(in srgb, var(--t-accent) 15%, transparent),
+    0 4px 12px color-mix(in srgb, var(--t-text) 6%, transparent);
+  --ui-select-divider: color-mix(in srgb, var(--t-border) 74%, transparent);
+  --ui-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  /* Page Canvas, Frosted Header, Cards, Tiles & Outlines */
+  --ui-canvas-bg:
+    radial-gradient(
+      ellipse 74% 42% at 22% -6%,
+      color-mix(in srgb, var(--t-accent) 22%, transparent) 0%,
+      color-mix(in srgb, var(--t-accent) 9%, transparent) 48%,
+      transparent 78%
+    ),
+    radial-gradient(
+      ellipse 56% 36% at 86% -2%,
+      color-mix(in srgb, var(--t-accent) 15%, transparent) 0%,
+      transparent 72%
+    ),
+    linear-gradient(
+      180deg,
+      var(--t-bg) 0%,
+      color-mix(in srgb, var(--t-bg) 56%, var(--t-surface)) 44%,
+      var(--t-surface) 100%
+    );
+
+  --ui-header-bg: color-mix(in srgb, var(--t-bg) 24%, transparent);
+  --ui-header-scrolled-bg: color-mix(in srgb, var(--t-bg) 62%, transparent);
+  --ui-header-bar-bg: color-mix(in srgb, var(--t-bg) 76%, transparent);
+  --ui-header-border: color-mix(in srgb, var(--t-border) 72%, transparent);
+  --ui-header-shadow: 0 6px 24px color-mix(in srgb, var(--t-accent) 7%, transparent);
+
+  --ui-capsule-bg: color-mix(in srgb, var(--t-surface) 80%, transparent);
+  --ui-capsule-open-bg: color-mix(in srgb, var(--t-surface) 90%, transparent);
+  --ui-capsule-border: color-mix(in srgb, var(--t-border) 88%, transparent);
+  --ui-capsule-shadow: 0 4px 16px color-mix(in srgb, var(--t-accent) 7%, transparent);
+  --ui-capsule-open-shadow:
+    0 10px 30px color-mix(in srgb, var(--t-accent) 8%, transparent),
+    0 2px 6px color-mix(in srgb, var(--t-text) 3%, transparent);
+
+  --ui-card-bg: color-mix(in srgb, var(--t-surface) 88%, transparent);
+  --ui-card-border: color-mix(in srgb, var(--t-border) 88%, transparent);
+  --ui-card-shadow:
+    0 10px 28px color-mix(in srgb, var(--t-accent) 6%, transparent),
+    0 2px 6px color-mix(in srgb, var(--t-text) 3%, transparent);
+  --ui-jump-border: color-mix(in srgb, var(--t-accent) 88%, transparent);
+  --ui-jump-shadow:
+    0 0 0 3px color-mix(in srgb, var(--t-accent) 18%, transparent),
+    0 12px 32px color-mix(in srgb, var(--t-accent) 14%, transparent);
+
+  --ui-tile-bg: color-mix(in srgb, var(--t-bg) 52%, var(--t-surface));
+  --ui-tile-border: color-mix(in srgb, var(--t-border) 78%, var(--t-surface));
+  --ui-tile-hover-bg: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--t-tile-hover) 92%, #ffffff) 0%,
+    var(--t-tile-hover) 100%
+  );
+  --ui-tile-hover-border: var(--t-tile-hover);
+  --ui-tile-hover-text: var(--t-accent-contrast);
+  --ui-tile-hover-shadow: 0 7px 18px color-mix(in srgb, var(--t-tile-hover) 26%, transparent);
+
+  --ui-rail-bar: color-mix(in srgb, var(--t-text-strong) 28%, transparent);
+  --ui-rail-bar-hover: color-mix(in srgb, var(--t-accent) 72%, #ffffff);
+  --ui-rail-active-glow: color-mix(in srgb, var(--t-accent) 30%, transparent);
+  --ui-rail-text-halo:
+    0 0 8px color-mix(in srgb, var(--t-bg) 96%, transparent),
+    0 0 2px color-mix(in srgb, var(--t-surface) 95%, transparent);
+
+  --ui-tooltip-border: color-mix(in srgb, var(--t-accent) 36%, var(--t-border));
+  --ui-tooltip-shadow: 0 12px 28px color-mix(in srgb, var(--t-accent) 16%, transparent);
+
+  --ui-proj-back-bg: color-mix(in srgb, var(--t-surface) 54%, transparent);
+  --ui-proj-back-border: color-mix(in srgb, var(--t-text-muted) 26%, transparent);
+  --ui-proj-back-color: color-mix(in srgb, var(--t-text-muted) 60%, transparent);
+  --ui-proj-back-hover-bg: color-mix(in srgb, var(--t-surface) 93%, transparent);
+  --ui-proj-back-hover-border: color-mix(in srgb, var(--t-accent) 42%, var(--t-border));
+  --ui-proj-back-hover-color: var(--t-text-strong);
+  --ui-proj-back-shadow: 0 2px 10px color-mix(in srgb, var(--t-text) 4%, transparent);
+  --ui-proj-back-hover-shadow: 0 6px 18px color-mix(in srgb, var(--t-accent) 12%, transparent);
+
+  /* Universal Functional Status Badges (Light Scheme) */
+  --ui-badge-chord-bg: #e7f3ec;
+  --ui-badge-chord-text: #1f6b43;
+  --ui-badge-warn-bg: #fef3c7;
+  --ui-badge-warn-text: #b45309;
+
+  /* Geometry & Motion Scale */
+  --ui-radius-xs: 6px;
+  --ui-radius-sm: 7px;
+  --ui-radius-md: 9px;
+  --ui-radius-lg: 14px;
+  --ui-radius-xl: 20px;
+  --ui-radius-pill: 999px;
+
+  --ui-ctrl-h-sm: 30px;
+  --ui-ctrl-h-md: 36px;
+
+  --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-duration-fast: 0.15s;
+  --ui-duration-normal: 0.22s;
+}
+
+/* ── Layer 2 Dark Scheme Overrides (Shared by dark & projection) ── */
+:root[data-scheme='dark'],
+:root[data-theme='dark'],
+:root[data-theme='projection'] {
+  --ui-accent-hover: color-mix(in srgb, var(--t-accent) 88%, #000000);
+  --ui-accent-soft-bg: color-mix(in srgb, var(--t-accent) 18%, transparent);
+  --ui-accent-soft-border: color-mix(in srgb, var(--t-accent) 44%, transparent);
+  --ui-focus-ring: 0 0 0 3px color-mix(in srgb, var(--t-accent) 22%, transparent);
+
+  --ui-surface-subtle: color-mix(in srgb, var(--t-bg) 76%, var(--t-surface));
+  --ui-surface-hover: color-mix(in srgb, var(--t-text) 8%, var(--t-surface));
+  --ui-surface-glass: color-mix(in srgb, var(--t-surface) 82%, transparent);
+  --ui-surface-card: color-mix(in srgb, var(--t-bg) 52%, var(--t-surface));
+  --ui-border-strong: color-mix(in srgb, var(--t-border) 72%, var(--t-text));
+  --ui-divider: color-mix(in srgb, var(--t-border) 62%, transparent);
+
+  --ui-modal-shadow: 0 24px 56px rgba(0, 0, 0, 0.56);
+  --ui-backdrop: rgba(2, 6, 14, 0.6);
+
+  --ui-seg-shadow: 0 1px 4px rgba(0, 0, 0, 0.38);
+  --ui-select-glass: color-mix(in srgb, var(--t-surface) 94%, transparent);
+  --ui-select-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  --ui-select-open-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.56),
+    0 0 0 1px color-mix(in srgb, var(--t-accent) 18%, transparent);
+  --ui-select-divider: color-mix(in srgb, var(--t-border) 58%, transparent);
+  --ui-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a0b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  --ui-canvas-bg:
+    radial-gradient(
+      ellipse 74% 42% at 22% -6%,
+      color-mix(in srgb, var(--t-accent) 14%, transparent) 0%,
+      color-mix(in srgb, var(--t-accent) 5%, transparent) 48%,
+      transparent 78%
+    ),
+    radial-gradient(
+      ellipse 56% 36% at 86% -2%,
+      color-mix(in srgb, var(--t-text-muted) 10%, transparent) 0%,
+      transparent 72%
+    ),
+    linear-gradient(
+      180deg,
+      var(--t-bg) 0%,
+      color-mix(in srgb, var(--t-bg) 82%, var(--t-surface)) 48%,
+      color-mix(in srgb, var(--t-bg) 92%, #000000) 100%
+    );
+
+  --ui-header-bg: color-mix(in srgb, var(--t-bg) 25%, transparent);
+  --ui-header-scrolled-bg: color-mix(in srgb, var(--t-bg) 60%, transparent);
+  --ui-header-bar-bg: color-mix(in srgb, var(--t-bg) 74%, transparent);
+  --ui-header-border: color-mix(in srgb, var(--t-accent) 20%, transparent);
+  --ui-header-shadow: 0 8px 26px rgba(0, 0, 0, 0.38);
+
+  --ui-capsule-bg: color-mix(in srgb, var(--t-surface) 80%, transparent);
+  --ui-capsule-open-bg: color-mix(in srgb, var(--t-surface) 91%, transparent);
+  --ui-capsule-border: color-mix(in srgb, var(--t-accent) 25%, var(--t-border));
+  --ui-capsule-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+  --ui-capsule-open-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+
+  --ui-card-bg: color-mix(in srgb, var(--t-surface) 86%, transparent);
+  --ui-card-border: color-mix(in srgb, var(--t-border) 74%, transparent);
+  --ui-card-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+  --ui-jump-border: color-mix(in srgb, var(--t-accent) 82%, transparent);
+  --ui-jump-shadow:
+    0 0 0 3px color-mix(in srgb, var(--t-accent) 20%, transparent),
+    0 14px 36px rgba(0, 0, 0, 0.45);
+
+  --ui-tile-bg: color-mix(in srgb, var(--t-surface) 94%, var(--t-bg));
+  --ui-tile-border: var(--t-border);
+  --ui-tile-hover-shadow: 0 7px 20px color-mix(in srgb, var(--t-tile-hover) 32%, transparent);
+
+  --ui-rail-bar: color-mix(in srgb, var(--t-text-muted) 42%, transparent);
+  --ui-rail-bar-hover: var(--t-accent);
+  --ui-rail-active-glow: color-mix(in srgb, var(--t-accent) 44%, transparent);
+  --ui-rail-text-halo:
+    0 0 8px color-mix(in srgb, var(--t-bg) 94%, transparent),
+    0 0 2px color-mix(in srgb, var(--t-bg) 96%, transparent);
+
+  --ui-tooltip-border: color-mix(in srgb, var(--t-accent) 36%, var(--t-border));
+  --ui-tooltip-shadow: 0 14px 32px rgba(0, 0, 0, 0.52);
+
+  --ui-proj-back-bg: rgba(255, 255, 255, 0.06);
+  --ui-proj-back-border: rgba(255, 255, 255, 0.11);
+  --ui-proj-back-color: rgba(226, 234, 245, 0.42);
+  --ui-proj-back-hover-bg: rgba(255, 255, 255, 0.15);
+  --ui-proj-back-hover-border: rgba(255, 255, 255, 0.26);
+  --ui-proj-back-hover-color: rgba(248, 250, 252, 0.92);
+  --ui-proj-back-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  --ui-proj-back-hover-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+
+  /* Universal Functional Status Badges (Dark Scheme) */
+  --ui-badge-chord-bg: rgba(34, 197, 94, 0.16);
+  --ui-badge-chord-text: #86efac;
+  --ui-badge-warn-bg: rgba(245, 158, 11, 0.18);
+  --ui-badge-warn-text: #fcd34d;
+}

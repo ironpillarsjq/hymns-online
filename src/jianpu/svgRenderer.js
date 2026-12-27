@@ -8,6 +8,7 @@
 
 import { transposeKey, transposeChord, formatPitchDisplay } from './transpose.js'
 import { renderProjectionScoreToSvg } from './projectionLayout.js'
+import { SCORE_THEMES } from '../config/themes.js'
 
 const MODE_PRESETS = {
   regular: {
@@ -68,69 +69,12 @@ const DEFAULT_OPTIONS = {
   transpose: 0, // semitones (-6 .. +6)
   pageIndex: -1, // -1 renders all pages stacked; >=0 renders a single page
   activeVerse: 0, // 0 = all equal, 1..N = highlight specific verse
-  theme: 'light', // 'light' | 'dark' | 'sepia' | 'projection'
+  theme: 'light', // 'light' | 'pink' | 'sepia' | 'dark' | 'projection'
   hideHeader: false,
   presetOverrides: null, // optional per-mode overrides { regular, big, projection }
 }
 
-const THEMES = {
-  light: {
-    bg: '#FFFFFF',
-    ink: '#1A1F2B',
-    muted: '#5D6677',
-    lyric: '#1B3E94',
-    lyricDim: '#B4BAC6',
-    chord: '#2B5EA7',
-    tag: '#4E5A70',
-    accent: '#C62828',
-    divider: '#D6DCE5',
-    badgeBg: '#F1F5FB',
-    badgeStroke: '#C8D8F0',
-    highlightBg: 'rgba(43, 94, 167, 0.08)',
-  },
-  sepia: {
-    bg: '#FAF6EE',
-    ink: '#2C241B',
-    muted: '#6E6254',
-    lyric: '#2C241B',
-    lyricDim: '#C2B8AA',
-    chord: '#8C4A27',
-    tag: '#6E6254',
-    accent: '#A33E24',
-    divider: '#E0D6C4',
-    badgeBg: '#F2E9D8',
-    badgeStroke: '#D8C7AB',
-    highlightBg: 'rgba(140, 74, 39, 0.08)',
-  },
-  dark: {
-    bg: '#141820',
-    ink: '#E9EEF6',
-    muted: '#96A1B5',
-    lyric: '#E3E8F1',
-    lyricDim: '#4E586B',
-    chord: '#7DB2FF',
-    tag: '#9AA8C0',
-    accent: '#F08C6A',
-    divider: '#2B3342',
-    badgeBg: '#1E2634',
-    badgeStroke: '#33425B',
-    highlightBg: 'rgba(125, 178, 255, 0.11)',
-  },
-  projection: {
-    bg: '#0E121A',
-    ink: '#FFFFFF',
-    muted: '#B5C2D6',
-    lyric: '#FFF7E0',
-    lyricDim: '#5B6475',
-    chord: '#7CC4FF',
-    tag: '#B5C2D6',
-    accent: '#FFD166',
-    divider: '#2D3748',
-    badgeBg: '#1D2738',
-    badgeStroke: '#3D5173',
-    highlightBg: 'rgba(255, 209, 102, 0.14)',
-  },
-}
+const THEMES = SCORE_THEMES
 
 const FONT_SANS = "'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif"
 const FONT_SERIF = "'Noto Serif SC', 'Songti SC', 'SimSun', Georgia, serif"

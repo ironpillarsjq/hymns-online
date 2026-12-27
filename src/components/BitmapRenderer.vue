@@ -20,7 +20,7 @@ const props = defineProps({
   songTitle: { type: String, default: '' },
   pageIndex: { type: Number, default: -1 }, // -1 = reading scroll mode, >= 0 = single-page projection mode
   fontScale: { type: Number, default: 1.0 },
-  theme: { type: String, default: 'light' }, // 'light' | 'sepia' | 'dark' | 'projection'
+  theme: { type: String, default: 'light' }, // 'light' | 'pink' | 'sepia' | 'dark' | 'projection'
   invertInDark: { type: Boolean, default: true },
   fitViewport: { type: Boolean, default: false },
 })
@@ -278,6 +278,7 @@ const cardMaxWidthStyle = computed(() => {
 })
 
 const imageFilterClass = computed(() => {
+  if (props.theme === 'pink') return 'bmp-filter-pink'
   if (props.theme === 'sepia') return 'bmp-filter-sepia'
   if ((props.theme === 'dark' || props.theme === 'projection') && props.invertInDark) {
     return props.theme === 'projection' ? 'bmp-filter-projection' : 'bmp-filter-dark'
@@ -353,7 +354,7 @@ defineExpose({ scrollToPage })
       <!-- Error state with manual retry -->
       <div v-else-if="pageStatus[idx] === 'error'" class="bitmap-overlay" @click.stop>
         <p class="bitmap-err-text">第 {{ idx + 1 }} 页位图加载失败（网络较慢或中断）</p>
-        <button type="button" class="bitmap-retry-btn" @click="retryPage(idx)">
+        <button type="button" class="ui-btn ui-btn-primary ui-sm" @click="retryPage(idx)">
           重新加载本页
         </button>
       </div>
@@ -396,22 +397,10 @@ defineExpose({ scrollToPage })
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
   overflow: hidden;
   position: relative;
-  background: #ffffff;
+  background: var(--score-bg);
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.theme-sepia .bitmap-page-card {
-  background: #faf6ee;
-}
-
-.theme-dark .bitmap-page-card {
-  background: #141820;
-}
-
-.theme-projection .bitmap-page-card {
-  background: #0e121a;
 }
 
 .bitmap-img {
@@ -428,7 +417,11 @@ defineExpose({ scrollToPage })
   opacity: 1;
 }
 
-/* Theme filters so white scanned sheets look comfortable in sepia/dark/projection */
+/* Theme filters so white scanned sheets look comfortable in pink/sepia/dark/projection */
+.bmp-filter-pink {
+  filter: sepia(0.1) hue-rotate(298deg) saturate(1.25) brightness(0.99) contrast(1.02);
+}
+
 .bmp-filter-sepia {
   filter: sepia(0.24) brightness(0.97) contrast(1.03);
 }
@@ -459,21 +452,6 @@ defineExpose({ scrollToPage })
   opacity: 0.85;
 }
 
-.bitmap-retry-btn {
-  border: 1px solid #2b5ea7;
-  background: #2b5ea7;
-  color: #ffffff;
-  padding: 7px 16px;
-  border-radius: 7px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.bitmap-retry-btn:hover {
-  background: #214a86;
-}
-
 .bitmap-placeholder {
   width: 100%;
   min-height: 260px;
@@ -483,7 +461,7 @@ defineExpose({ scrollToPage })
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  color: #64748b;
+  color: var(--ui-text-muted);
   padding: 24px;
   text-align: center;
 }

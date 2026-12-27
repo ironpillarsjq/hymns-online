@@ -6,6 +6,7 @@
 
 import { reactive, ref, computed } from 'vue'
 import { DEFAULT_SITE_CONFIG, VALID_MODES, VALID_THEMES } from './siteConfig.js'
+import { THEME_MAP } from './themes.js'
 
 export const GLOBAL_PREFS_KEY = 'hymns-online:global-prefs'
 const LEGACY_TOC_KEY = 'hymns-online:toc-prefs'
@@ -47,9 +48,10 @@ let storageListenerBound = false
 export function syncDocumentTheme(theme) {
   if (typeof document === 'undefined') return
   const safeTheme = VALID_THEMES.includes(theme) ? theme : 'light'
+  const scheme = THEME_MAP[safeTheme]?.scheme || 'light'
   document.documentElement.dataset.theme = safeTheme
-  document.documentElement.style.colorScheme =
-    safeTheme === 'dark' || safeTheme === 'projection' ? 'dark' : 'light'
+  document.documentElement.dataset.scheme = scheme
+  document.documentElement.style.colorScheme = scheme
 }
 
 // Immediately apply any persisted theme before first paint to prevent flash

@@ -1,5 +1,5 @@
 {
-  "configVersion": 5,
+  "configVersion": 6,
   "siteTitle": "诗幕",
   "toc": {
     "defaultBookId": 33,
@@ -7,7 +7,6 @@
     "defaultOpenMode": "projection",
     "enabledModes": [
       "regular",
-      "big",
       "projection"
     ],
     "hoverDelayMs": 450,
