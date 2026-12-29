@@ -4,6 +4,140 @@
 
 ---
 
+## 2026-12-29
+
+### 精简重构使用指南页（`GuidePage.vue`），提升扫读效率与视觉统一性
+- **去冗提效**：移除 [GuidePage.vue](../src/views/GuidePage.vue) 顶部冗余导语区与重复文字返回钮，将品牌标识收进粘性毛玻璃顶栏右侧胶囊；「快速上手」2×2 卡片由长段落改为图标标题 + 3 条极短要点（同步补入实时预览、右键退出、演讲者分栏拖动与离线缓存能力）；「快捷键」升级为「目录 / 阅谱 / 投影 · 演讲者」三栏等高对称速查矩阵；底部收束为单行极简联系反馈卡，全部控件与色彩严格复用全站 `ui-tokens.css` / `ui-primitives.css` 五套主题体系。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 统一分段控件等宽修饰符，修正「投影方式」与「演示屏」按钮等宽对齐
+- 在 [ui-primitives.css](../src/styles/ui-primitives.css) 为 `.ui-segmented` 新增 `.is-equal` 等分修饰符（`flex: 1 1 0; min-width: 0`），并在 [TocPage.vue](../src/views/TocPage.vue) 的「投影方式（`全屏 / 演讲者视图`）」与「演示屏（`开启 / 关闭`）」分段器启用，同时将 `.seg-item-wrap` 同步改为 `flex: 1 1 0`，彻底消除按钮字数或状态圆点差异导致的左右不等宽；同步更新 [doc/03-ui-design-system.md](./03-ui-design-system.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 演讲者控制页顶栏取消「聚焦」功能，合并为「关闭」按钮
+- 在 [PresenterPage.vue](../src/views/PresenterPage.vue) 顶栏右侧取消原「聚焦」演示窗口功能并移除旁边的独立叉号图标按钮（`.ui-btn-icon`），当演示屏处于连接态时直接呈现统一风格的次要按钮「关闭」（`.ui-btn.ui-btn-secondary.ui-sm`，点击关闭演示窗口），未连接时仍显示「打开演示屏」；同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 重构「显示设置」演示屏控件为同级极简分段开关
+- **统一排版与精简信息**：在 [TocPage.vue](../src/views/TocPage.vue) 二级「显示设置」卡片中移除原「投影方式」下方的嵌套卡片框（`.presenter-console-box`）、聚焦按钮及「当前单屏 / 待接副屏」等冗余副屏状态行，改为与「和弦开关」「打开模式」完全同级的独立「演示屏」通栏分段开关（`● 打开 / 关闭`，复用 `.ui-segmented.is-block`；多主控冲突时优雅切换为「接管主控」按钮），视觉节奏与全站五套主题高度一致。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 精简一级控制台「离线缓存」入口，移除外显占用体积提示
+- 在 [TocPage.vue](../src/views/TocPage.vue) 一级控制台的「离线缓存」入口行移除右侧占用空间数字（`cache-nav-size`），保持与「显示设置」「使用指南」一致的极简视觉，占用体积仅在进入二级「离线缓存」页内展示；同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 演讲者视图新增上下分栏拖动调高与底栏缩略图等比缩放
+- **上下拖动调整高度**：在 [PresenterPage.vue](../src/views/PresenterPage.vue) 主工作区与底部全页缩略图栏之间新增与左右手柄视觉统一的横向分栏手柄（`.presenter-h-splitter`，跨接底栏顶边不额外占高），支持鼠标与触屏指针捕获上下拖动、双击恢复默认高度（`112px`）及键盘聚焦 `↑`/`↓` 微调，安全钳制范围（`76px`–`320px` 且主工作区保留不少于 `240px`）并自动持久化至 `localStorage`。
+- **缩略图随高度实时等比缩放**：底部缩略图卡片随拖动高度动态计算 `--thumb-h` 与 `--thumb-w`（保持约 `16:10` 比例），拉高时可放大看清每页缩略谱面，压低时为上方主画面释放更多纵向空间。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 「显示设置」恢复默认配置新增二次确认弹窗
+- **防误触确认弹窗**：在 [TocPage.vue](../src/views/TocPage.vue) 二级「显示设置」点击右上角 `↺`（恢复默认配置）图标按钮时，改为弹出统一风格确认模态框（复用 `.ui-modal-backdrop` + `.ui-modal`、右上角关闭钮与底部右对齐 `[取消]` + `[确认恢复]`，完整适配五套全局主题并支持 `Esc` / 点击遮罩取消），避免误点直接覆盖当前偏好设置。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 演讲者切歌控件改为控制卡片内下拉展开，仅支持按诗歌序号精确跳转
+- **保持预览与控制常驻**：调整 [PresenterPage.vue](../src/views/PresenterPage.vue) 切歌交互，点击「切歌」（或顶栏歌号 / `G` 键）时不再隐藏「下一页预览」卡片与控制按钮，而是在控制卡片内「切歌」按钮下方平滑展开内嵌数字序号跳转控件（序号输入框 + 诗集前缀快捷钮 + 3×4 紧凑数字键盘），再次点击「切歌」或按 `Esc` 即可收起。
+- **严格限定按序号精确跳转**：移除切歌控件的歌名匹配逻辑，仅支持按诗歌精确序号（纯数字如 `49`，或诗集前缀+数字如 `短1`/`附12`）跳转；超出序号范围、序号不存在或输入非序号文本时通过顶部自动消失悬浮提示条（Message Toast）反馈。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 将「投影方式与演示屏控制」移入控制台二级「显示设置」
+- **一级控制台收简**：将 [TocPage.vue](../src/views/TocPage.vue) 一级控制台「打开模式」下方的投影子选项（`全屏 / 演讲者视图` 分段器、演示屏连接/打开/聚焦/关闭状态框、主控接管与多屏副屏授权/投放控制）整体移入二级「显示设置」配置卡片中的「投影方式」区块，保持一级控制台简洁稳定、不因切换投影模式而发生高度展开跳动。
+- **二级配置统一对齐**：新迁入「显示设置」的「投影方式」控件与配色主题、字号缩放、目录布局、和弦开关保持统一的 `36px` 控件高度节奏，并在站点启用投影模式时随时可调。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 演示窗口支持无控件翻页/Esc 退出，演讲者右栏升级内联精确切歌数字键盘
+- **演示窗口双向同步控制（零按钮零提示）**：在 [src/presenter/presenterChannel.js](../src/presenter/presenterChannel.js) 新增 `STAGE_CMD` 反向指令通道与 `exitStageWindow()`，在 [StagePage.vue](../src/views/StagePage.vue) 保持画面绝对纯净（无按钮、无提示、禁右键）的前提下，支持方向键（`↑`/`↓`/`←`/`→`、`PageUp`/`PageDown`、`Space`/`Enter`）、鼠标单击、滚轮与触控滑动翻页，以及 `B` 键纯黑屏、`F11` 全屏和 `Esc` 退出全屏/关闭演示窗口，所有操作实时反向同步至演讲者主控页。
+- **演讲者右侧栏精简与内联精确切歌面板**：在 [PresenterPage.vue](../src/views/PresenterPage.vue) 中保持「下一页预览」与「控制按钮」两张独立卡片，移除「上一首 / 下一首」按钮、冗余快捷键文字提示及原模态切歌弹窗，将「纯黑屏 / 恢复画面」与「切歌」并排等宽布局；点击「切歌」（或顶栏歌号 / `G` 键）时，右侧两张卡片整体替换为内联切歌面板（精确搜索输入框 + 诗集前缀快捷钮 + 3×4 数字按钮跳转键盘），严格执行精确跳转（不支持模糊搜索，同号多曲调一步点选），超出范围或未命中时在顶部弹出自动消失的无关闭按钮提示条（Message Toast）。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 「打开模式」迁入目录控制台二级「显示设置」并精简目录放映状态条
+- **一级控制台进一步极简**：将 [TocPage.vue](../src/views/TocPage.vue) 右侧控制台第一层的「打开模式（`常规 / 投影`）」移入第二层「显示设置」配置卡片中（位于「和弦开关」与「投影方式」之间），第一层仅保留搜索框、诗歌本下拉框及「显示设置 / 离线缓存 / 使用指南」三个入口；同时在「显示设置」实时预览中切换打开模式可立即联动刷新预览画面。
+- **投影专属设置按需显隐**：在 [TocPage.vue](../src/views/TocPage.vue) 二级「显示设置」中，仅当打开模式为 `投影` 时才展示「投影方式（`全屏 / 演讲者视图`）」及「演示屏」开关控制项，切换至 `常规` 模式时自动隐藏，避免无关配置干扰。
+- **精简目录顶栏放映状态条**：移除 [TocPage.vue](../src/views/TocPage.vue) 顶部放映状态条中的「黑屏」按钮，仅保留「回到控制」与「关闭演示屏」操作。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 演讲者视图修正末尾纯黑屏误触发「恢复画面」的状态机逻辑
+- **区分中途手动黑屏与首尾流程黑屏**：在 [src/presenter/presenterChannel.js](../src/presenter/presenterChannel.js) 新增 `isManualBlackout` 与 `canToggleBlackout` 状态派生，收紧 `presenterToggleBlackout()` 仅在放映中途（`playing ↔ manual-blackout`）生效；当放映到达末尾纯黑屏（`after` /「放映已结束」）或首页前纯黑屏（`before`）时，点击黑屏按钮或按 `B` 键不再恢复画面（需通过「上一页」或底部缩略图显式返回）。
+- **按钮文案与禁用态同步**：同步更新 [PresenterPage.vue](../src/views/PresenterPage.vue) 与 [TocPage.vue](../src/views/TocPage.vue) 顶栏放映条的黑屏按钮，末尾/首页前纯黑屏时保持显示「纯黑屏 / 黑屏」并置灰禁用，仅中途手动黑屏时高亮显示「恢复画面」。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 演讲者视图新增左右分栏拖动调宽手柄并精简主画面顶栏提示
+- **可拖动分栏调整宽度**：在 [PresenterPage.vue](../src/views/PresenterPage.vue) 主工作区的「演示屏实时画面」与右侧「下一页预览与控制栏」之间新增可拖动竖向分栏手柄（`.presenter-splitter`），支持指针捕获平滑拖动（兼容鼠标与触屏）、双击恢复默认宽度（`316px`）、键盘聚焦 `←`/`→` 微调，并按视口宽度自动安全钳制上下限（右侧 `240px`～`680px` 且左侧主画面保留不少于 `320px`），用户自定义宽度自动持久化至 `localStorage`。
+- **精简实时画面上方冗余提示**：移除 [PresenterPage.vue](../src/views/PresenterPage.vue) 左侧主画面顶部的 `.col-head`（「演示屏实时画面 · 状态」与「未连接演示屏，可点击右上角打开」提示），使实时画面镜像向上齐平右侧「下一页预览」卡片、进一步扩大预览面积。
+- **全主题联动与窄屏适配**：分栏手柄完全复用 `--ui-border-strong`、`--ui-divider`、`--ui-accent`、`--ui-focus-ring` 等语义令牌适配五套全局主题；`≤ 920px` 窄屏堆叠布局下自动隐藏手柄并恢复默认间距。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 演讲者视图移除待机界面，统一以纯黑屏代替
+- **状态机与演示窗口精简**：在 [src/presenter/presenterChannel.js](../src/presenter/presenterChannel.js) 与 [StagePage.vue](../src/views/StagePage.vue) 中彻底移除 Logo 待机态（`standby`）及待机画面元素，演示窗口收敛为「纯黑屏（`#000000`）」与「纯净歌谱投影」两态；预开演示屏、首页前翻、末页播完、主控全部关闭或切换回非演讲者模式均直接呈现绝对纯黑，播完停驻纯黑永不退回主界面。
+- **控制界面精简**：在 [PresenterPage.vue](../src/views/PresenterPage.vue)、[TocPage.vue](../src/views/TocPage.vue) 顶部状态条与 [GuidePage.vue](../src/views/GuidePage.vue) 中移除「待机」按钮、底部缩略图「待机」格及 `S` 快捷键，保留一键「纯黑屏 / 恢复画面」（`B`）控制；同步更新 [README.md](../README.md) 与 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 统一目录控制台一级控件高度与视觉节奏
+- **新增大号控件高度标尺**：在 [src/styles/ui-tokens.css](../src/styles/ui-tokens.css) 新增 `--ui-ctrl-h-lg: 40px`，并在 [src/styles/ui-primitives.css](../src/styles/ui-primitives.css) 与 [src/components/UiSelect.vue](../src/components/UiSelect.vue) 中扩展 `.ui-segmented.ui-lg`、`size="lg"` 下拉选择器，同时将 `.ui-nav-row` 的最小高度统一绑定至 `--ui-ctrl-h-lg`。
+- **目录控制台一级控件对齐**：在 [TocPage.vue](../src/views/TocPage.vue) 中保持顶部搜索框 `36px` 轻盈高度不变，将诗歌本下拉框、打开模式分段器（`常规 / 投影`）、投影子模式分段器（`全屏 / 演讲者视图`）及单行演示屏状态卡片统一调整为与底部「显示设置 / 离线缓存 / 使用指南」一致的 `40px` 高度（演示屏卡片含副屏提示行时仍自适应向下扩展）。
+- **文档与构建同步**：同步更新 [doc/03-ui-design-system.md](./03-ui-design-system.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 优化演讲者视图多屏授权、副屏自动投放与加载后全屏链路
+- **多屏权限状态监测与先授权后开窗**：在 [src/presenter/presenterChannel.js](../src/presenter/presenterChannel.js) 新增 `multiScreenPermission`（`unsupported / prompt / granted / denied`）、`secondaryScreenLabel`、`authorizeMultiScreen()` 与 `moveStageToSecondaryScreen()`，实时订阅 `window-management` 权限变化及外接显示器热插拔（`screenschange`）；首次点击「打开演示屏」时先在主窗口完成权限请求，避免新弹窗遮挡浏览器授权框并确保演示窗首次打开即按副屏坐标直落副屏；若用户操作耗时超出浏览器手势窗口导致弹窗被拦截，展示清晰可操作的「已获取副屏权限，请再次点击打开演示屏」提示。
+- **页面加载后定位与全屏时机修正**：修正原 `window.open()` 后立即对 `about:blank` 调用 `requestFullscreen({ screen })` 易在导航到 `#/stage` 时失效的问题，改为在演示窗口 `load` 与 `STAGE_HELLO` 就绪后精准校准副屏尺寸并尝试全屏；同时在 [TocPage.vue](../src/views/TocPage.vue) 控制台投影卡片与 [PresenterPage.vue](../src/views/PresenterPage.vue) 顶栏补充极简多屏状态与「授权 / 移至副屏」快捷入口。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 新增双窗口「演讲者视图（Presenter View）」与受控演示屏
+- **控制台投影方式细分**：在 [TocPage.vue](../src/views/TocPage.vue) 控制台「打开模式」选择 `投影` 时，新增二级分段器 `全屏 / 演讲者视图`（持久化于 [userPrefs.js](../src/config/userPrefs.js) `projectionMode` 字段）；选择 `演讲者视图` 后展示演示窗口连接状态与「打开演示屏 / 聚焦 / 关闭」控制条，支持提前预开演示窗或在点击诗歌时自动弹出并推送。
+- **跨窗口同步引擎、兼容性降级、唯一主控选举与多屏自动投放**：新增 [src/presenter/presenterChannel.js](../src/presenter/presenterChannel.js)，提供运行时兼容性检测（校验 `BroadcastChannel` 实例化可用性、`window.open`、非移动端及非应用内置 WebView；不支持环境下自动置灰禁用「演讲者视图」按钮、悬浮提示原因并回落至全屏投影，路由守卫亦自动兜底回退）；基于 `BroadcastChannel` 与本地心跳协议确保同一浏览器默认仅有一个活跃主窗口控制演示屏（新开第二个主窗口提示冲突并支持显式接管）；支持调用浏览器 Window Management API（`window.getScreenDetails()`）自动识别外接副屏投放并尝试全屏，单屏或不支持环境优雅降级为独立弹窗。
+- **纯被控演示窗口（`/#/stage`）**：新增 [StagePage.vue](../src/views/StagePage.vue) 并在 [router/index.js](../src/router/index.js) 配置前置路由守卫与窗口标识锁，彻底禁止演示窗口退回主界面或进入控制台、禁用一切翻页与右键菜单（仅保留双击或 `F11` 全屏）；支持大号浅色诗幕 Logo 待机屏（未全屏时底部显示极淡全屏提示）、纯净歌谱投影态（实时跟随目录显示设置）与绝对纯黑屏三种状态；主窗口全部关闭或切换回非演讲者模式时自动回落 Logo 待机屏。
+- **独立演讲者控制页（`/#/presenter/:id`）与目录放映联动**：新增 [PresenterPage.vue](../src/views/PresenterPage.vue)（全站五套主题与 `.ui-*` 统一控件规范），提供实时画面镜像、下一页预演（含黑屏/待机预演）、底部全页缩略图条（含末尾黑屏/待机格）、一键黑屏（`B`）/ 待机（`S`）与快速搜歌切歌（`G`）；实现严格线性翻页路径（`首页前 Logo 待机 ← 第 1 页 ↔ 末页 → 纯黑屏 → 播完 Logo 待机`，永不退回主界面）；返回目录查歌时演示窗保持当前画面，目录顶部浮现轻量毛玻璃「正在放映」状态条。
+- **使用指南、文档与构建同步**：同步更新 [GuidePage.vue](../src/views/GuidePage.vue)、[README.md](../README.md)、[doc/02-architecture.md](./02-architecture.md)、[doc/04-features-and-interactions.md](./04-features-and-interactions.md) 与 [TODO.md](../TODO.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 「显示设置」新增实时歌谱预览功能（桌面端全背景预览 / 移动端全屏预览）
+- **「显示设置」内嵌预览控制卡片**：在 [TocPage.vue](../src/views/TocPage.vue) 控制台第二层「显示设置」原有配置项不变的基础上，新增「效果预览」卡片（复用 `.ui-field` / `.ui-input`、`.ui-btn-primary` / `.ui-btn-secondary` 等统一全局控件原语），内置**非弹窗式歌号输入框**（留空随机选歌，支持输入编号如 `49`、`附1`、`短5` 或歌名并按 `Enter` 立即预览）、随机换一首按钮、当前预览曲目/页码提示及「预览 / 退出预览」动作按钮。
+- **真实引擎实时联动**：预览直接复用 `JianpuRenderer` 与 `BitmapRenderer`，严格按当前所选诗歌本、当前打开模式（`常规 / 大字 / 投影`）及当前主题、字号、和弦、位图优先格式与暗色反色实时渲染，调整任一显示设置即时生效。
+- **桌面端与移动端差异化交互**：
+  - **桌面端（`> 720px`）**：点击预览后右侧控制台保持原地显示不变，其后方整个视口背景全部切换为实时预览画面，支持实时边调边看与投影点击/滚轮/方向键翻页；点击「退出预览」、返回上一层、收起控制台或按 `Esc` 恢复目录。
+  - **移动端（`≤ 720px`）**：点击预览后控制台自动隐藏消失，全屏呈现最终预览效果（支持投影滑动翻页），右上角提供轻透毛玻璃圆钮一键退出并返回「显示设置」。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 新增前端诗歌本浏览器本地离线缓存系统与独立「离线缓存」设置面板
+- **基于 IndexedDB 的跨环境离线缓存引擎**：新增 [src/jianpu/offlineCache.js](../src/jianpu/offlineCache.js)，统一兼容 HTTPS、localhost 及局域网 HTTP 环境，分层缓存站点清单/配置（离线自动兜底）、矢量歌谱分包（`book-{id}-{mode}.json`）及位图二进制 `Blob`，支持精确字节占用统计、按 `exportedAt` 版本自动保鲜、并发受控下载与随时取消。
+- **精细化矢量 / 位图缓存策略**：
+  - **矢量歌本默认策略**：首次访问网站时，后台在空闲阶段自动缓存当前默认歌本的投影版矢量分包；其余歌本或其他播放模式不预先拉取，仅在用户首次访问该歌本对应播放类型的矢量歌谱时自动缓存整本该模式矢量文件至本地（[scoreStore.js](../src/jianpu/scoreStore.js)）。
+  - **位图歌本按需策略**：默认绝不主动整本缓存；仅当用户实际打开浏览某个位图页时，才将该页缓存到本地 IndexedDB（[BitmapRenderer.vue](../src/components/BitmapRenderer.vue)）；如需离线整本位图，必须由用户在设置中主动点击下载。
+- **独立二级「离线缓存」设置面板**：在 [TocPage.vue](../src/views/TocPage.vue) 右侧控制台新增「离线缓存」钻取入口与独立二级管理页（复用 `.ui-nav-row`、`.ui-segmented`、`.ui-btn` 等统一控件原语），支持查看本地占用总计与每本诗集缓存体积、开关「矢量自动缓存」、逐本按模式一键勾选缓存/删除矢量分包、主动触发/取消整本位图缓存（带实时进度条）、单独清除某本缓存或一键清空全部缓存；同步在 [userPrefs.js](../src/config/userPrefs.js) 持久化 `autoCacheVector` 偏好，并在 [siteConfig.js](../src/config/siteConfig.js) 接入配置离线兜底。
+- **文档与构建同步**：同步更新 [doc/02-architecture.md](./02-architecture.md)、[doc/04-features-and-interactions.md](./04-features-and-interactions.md) 与 [doc/05-score-engine-and-data.md](./05-score-engine-and-data.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 修复管理后台点击无响应的模块加载问题
+- **根因定位**：此前将五套主题色板重构为单一数据源 `src/config/themes.js` 后，`src/jianpu/svgRenderer.js` 新增了相对导入 `../config/themes.js`；管理后台通过 `/jianpu-engine/` 挂载简谱引擎，浏览器解析该依赖请求 `/config/themes.js` 时因未挂载该路径被回退返回 `index.html`（`text/html`），导致 `admin/web/app.js` 顶层 ESM 加载失败、所有按钮与导航事件未绑定。
+- **服务端挂载修复**：在 `admin/server.mjs` 新增只读静态挂载 `/config/` → `src/config/`，恢复 `app.js` 正常加载与实时矢量简谱预览；同步更新 [doc/06-admin-and-deployment.md](./06-admin-and-deployment.md)。
+
+### 投影界面移除左上角返回按钮并改为右键快捷返回弹窗
+- **彻底去除投影常驻按钮**：在 [ScoreViewerPage.vue](../src/views/ScoreViewerPage.vue) 中移除投影模式左上角 `.projection-back-btn` 按钮，并清理 [ui-tokens.css](../src/styles/ui-tokens.css) 中不再使用的 `--ui-proj-back-*` 令牌，使投影放映画面实现完全零悬浮元素干扰。
+- **新增投影右键快捷返回弹窗**：在投影模式（含末页全黑谢幕屏）拦截浏览器默认右键菜单，在光标附近弹出轻量毛玻璃弹窗（复用 `.ui-modal` 与 `.ui-btn.ui-btn-primary` 全局控件原语，完整适配 5 套主题并自动防视口裁切），提供「返回目录」按钮；点击外部空白或按 `Esc` 仅关闭弹窗，不触发误翻页。
+- **文档与构建同步**：同步更新 [doc/01-design-philosophy.md](./01-design-philosophy.md) 与 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 右侧快捷大纲展开同步让位（彻底消除对百首方块的遮挡）
+- **动态按需让位机制**：在 [TocPage.vue](../src/views/TocPage.vue) 中基于 `ResizeObserver` 实时计算视口右缘与 `.main-content` 边界的实际留白，动态注入 `--rail-closed-push` 与 `--rail-open-push`；当右侧短横导航（`.block-toc-rail`）通过悬停、点击或键盘聚焦展开时，主内容区以完全一致的 `0.3s cubic-bezier(0.22, 1, 0.36, 1)` 缓动平滑向左让出独立通道，彻底避免遮挡右侧百首卡片及歌号方块（超宽屏留白已足够时自动保持零位移）。
+- **长区间标签防裁切与多断点适配**：展开宽度微调至 `126px`（移动端 `112px`），完整容纳如 `附101 – 附200` / `附201 – 附229` 等较长标签；同步补齐静默态在窄屏下的边缘避让、触屏点击歌号方块防位移误触及中小屏水平间距压缩（仅收紧 `column-gap`，不引发纵向高度跳动）。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+---
+
+## 2026-12-29
+
+### 右侧快捷大纲取消挤压主界面，升级为羽化毛玻璃浮层遮罩
+- **主界面零收缩**：移除 [TocPage.vue](../src/views/TocPage.vue) 中右侧快捷大纲（`.block-toc-rail`）展开时挤压/收缩 `.main-content` 的所有动态边距（`railClosedPush` / `railOpenPush` / `.rail-open` 响应式缩排），保持主内容区稳定不跳动。
+- **羽化半透明模糊背景**：在 [ui-tokens.css](../src/styles/ui-tokens.css) 新增五主题联动令牌 `--ui-rail-veil-bg`，并在 `.block-toc-rail` 背后新增无交互穿透的羽化毛玻璃柔雾层（`.rail-blur-veil`，采用 `backdrop-filter: blur(7px)` + 左右上下羽化 `mask-image`，并将大纲居中方式由 `transform` 改为无 Backdrop Root 干扰的 `top: 0; bottom: 0; margin: auto 0`），展开时仅使下方被遮挡的局部内容柔和半透明虚化，无生硬方框边界。
+- **点击内容直达并自动收起**：柔雾层设置 `pointer-events: none`，点击大纲外部的歌号或空白区域时在正常触发目标点击的同时自动收起大纲，且支持 `Esc` 收起。
+- **文档与构建同步**：同步更新 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 歌号悬浮提示重构为「灵动磨砂胶囊」并升级弹性动效
+- **全站五主题悬浮提示令牌升级**：在 [src/styles/ui-tokens.css](../src/styles/ui-tokens.css) 完善 `--ui-tooltip-bg`、`--ui-tooltip-border`、`--ui-tooltip-highlight`、`--ui-tooltip-shadow` 与 `--ui-tooltip-dot-glow` 语义派生令牌，全面适配 `白 / 粉 / 纸 / 夜 / 幕` 五套主题。
+- **方案 A 灵动磨砂胶囊落地**：重构 [TocPage.vue](../src/views/TocPage.vue) 的歌号悬浮提示为全圆角高透毛玻璃胶囊 + 左侧主题微光圆点 + 动态追踪目标格中心的无重叠小尖角（`--tooltip-arrow-x` + `clip-path`），并将字号收轻为精致克制的 `0.92rem`。
+- **保留显示延迟并升级弹性微动效**：继续遵循 `hoverDelayMs` 延时触发（防扫屏闪烁），将入场升级为锚定尖角的微弹性弹出（`cubic-bezier(0.34, 1.56, 0.64, 1)` + 轻度去模糊 + 色点延迟 `60ms` 呼吸点亮），退场轻快回缩并遵循 `prefers-reduced-motion`。
+- **文档与构建同步**：同步更新 [doc/03-ui-design-system.md](./03-ui-design-system.md) 与 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+### 新增「使用指南」页面与控制台跳转入口
+- **新增 [GuidePage.vue](../src/views/GuidePage.vue) 与 `/#/guide` 路由**：在 [src/router/index.js](../src/router/index.js) 注册 `guide` 路由，页面完全复用全站 `ui-tokens.css` 与 `ui-primitives.css` 控件规范并联动五套全局主题；采用居中限宽通透卡片排版，简洁呈现四大核心用法（极速找歌、阅谱与调谱、沉浸式投影、全局偏好）、常用快捷键速查与「联系与反馈」（含邮箱展示、`mailto:` 发送邮件及一键复制邮箱反馈），支持 `Esc` 快捷返回目录。
+- **控制台新增「使用指南」入口**：在 [TocPage.vue](../src/views/TocPage.vue) 右侧变形胶囊控制台第一层「显示设置」下方新增统一 `.ui-nav-row` 跳转项「使用指南」，点击即可直达指南页。
+- **文档与构建同步**：同步更新 [doc/02-architecture.md](./02-architecture.md) 与 [doc/04-features-and-interactions.md](./04-features-and-interactions.md)，并重新构建 `dist/` 与 `docs/`。
+
+---
+
 ## 2026-12-27
 
 ### 扩展主题入口图标化、展开去标题与单字短名精简

@@ -18,6 +18,7 @@ import { transposeKey } from '@/jianpu/transpose.js'
 import { DEFAULT_SITE_CONFIG, loadSiteConfig, VALID_MODES } from '@/config/siteConfig.js'
 import { PRIMARY_THEME_LIST, EXTRA_THEME_LIST } from '@/config/themes.js'
 import { useUserPrefs } from '@/config/userPrefs.js'
+import { usePresenterChannel } from '@/presenter/presenterChannel.js'
 
 const TUNE_SUFFIX_RE = /[（(](第[一二三四五六七八九十\d]+调|副调|另调)[）)]$/
 const CN_NUMS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
@@ -52,6 +53,14 @@ const route = useRoute()
 const router = useRouter()
 const baseUrl = import.meta.env.BASE_URL
 const { userPrefs, initUserPrefs, updateUserPrefs } = useUserPrefs()
+const {
+  presenterSupported,
+  isMaster,
+  stageConnected,
+  initMasterChannel,
+  openStageWindow,
+  pushSongToStage,
+} = usePresenterChannel()
 
 const siteConfig = ref(DEFAULT_SITE_CONFIG)
 const prefsReady = ref(false)
@@ -108,9 +117,10 @@ const jumpOpen = ref(false)
 const jumpQuery = ref('')
 const jumpInputRef = ref(null)
 
-// Projection PPT-style blackout screen state & reading preview bar
+// Projection PPT-style blackout screen, right-click popup & reading preview bar
 const previewVisible = ref(false)
 const endBlackout = ref(false)
+const projectionMenu = ref(null) // { x, y } | null
 
 let previewHideTimer = null
 let wheelDebounceTimer = null
@@ -209,10 +219,34 @@ function setMode(nextMode) {
   queryModeOverride.value = null
   updateUserPrefs({ openMode: nextMode })
   endBlackout.value = false
+  projectionMenu.value = null
   if (nextMode === 'projection') {
     previewVisible.value = false
     transpose.value = 0
     activeVerse.value = 0
+    if (
+      presenterSupported.value &&
+      userPrefs.projectionMode === 'presenter' &&
+      currentSong.value
+    ) {
+      if (isMaster.value) {
+        if (!stageConnected.value) {
+          openStageWindow()
+        }
+        pushSongToStage(
+          {
+            id: currentSong.value.id,
+            bookId: currentSong.value.bookId,
+            displayNo: currentSong.value.displayNo,
+            title: currentSong.value.title,
+            bookName: currentBook.value?.name || '',
+          },
+          1
+        )
+      }
+      router.push({ name: 'presenter', params: { id: currentSong.value.id } })
+      return
+    }
   }
 }
 
@@ -241,6 +275,7 @@ async function loadCurrentSong() {
   loading.value = true
   error.value = ''
   endBlackout.value = false
+  projectionMenu.value = null
   try {
     if (!manifest.value) {
       manifest.value = await loadManifest(baseUrl)
@@ -275,7 +310,9 @@ async function loadCurrentSong() {
       }))
       activeVerse.value = 0
     } else {
-      const nextDsl = await getSongDsl(meta.id, meta.bookId, mode.value, baseUrl)
+      const nextDsl = await getSongDsl(meta.id, meta.bookId, mode.value, baseUrl, {
+        autoCache: userPrefs.autoCacheVector,
+      })
       if (seq !== loadSeq) return
       dsl.value = nextDsl
       currentPage.value = 1
@@ -338,7 +375,26 @@ function onRendered(info) {
 
 function goBack() {
   endBlackout.value = false
+  projectionMenu.value = null
   router.push({ name: 'toc' })
+}
+
+function closeProjectionMenu() {
+  projectionMenu.value = null
+}
+
+function onStageContextMenu(e) {
+  if (!isProjection.value) return
+  e.preventDefault()
+  const menuW = 148
+  const menuH = 54
+  const margin = 12
+  const maxX = Math.max(margin, window.innerWidth - menuW - margin)
+  const maxY = Math.max(margin, window.innerHeight - menuH - margin)
+  projectionMenu.value = {
+    x: Math.max(margin, Math.min(maxX, e.clientX)),
+    y: Math.max(margin, Math.min(maxY, e.clientY)),
+  }
 }
 
 function goSong(song) {
@@ -353,6 +409,7 @@ function goSong(song) {
 }
 
 function goPrevPage() {
+  projectionMenu.value = null
   if (isProjection.value && endBlackout.value) {
     endBlackout.value = false
     return
@@ -365,6 +422,7 @@ function goPrevPage() {
 }
 
 function goNextPage() {
+  projectionMenu.value = null
   if (isProjection.value && endBlackout.value) {
     goBack()
     return
@@ -460,7 +518,11 @@ function selectJumpMatch(song) {
 
 function onStageClick(e) {
   if (!isProjection.value || loading.value || error.value) return
-  if (e.target.closest('.quick-jump-modal') || e.target.closest('.projection-back-btn')) {
+  if (projectionMenu.value) {
+    closeProjectionMenu()
+    return
+  }
+  if (e.target.closest('.quick-jump-modal') || e.target.closest('.projection-context-popup')) {
     return
   }
   goNextPage()
@@ -472,6 +534,7 @@ function onWheelWindow(e) {
     return
   }
   e.preventDefault()
+  if (projectionMenu.value) return
   if (wheelDebounceTimer) return
 
   if (e.deltaY > 0) {
@@ -486,13 +549,13 @@ function onWheelWindow(e) {
 }
 
 function onTouchStart(e) {
-  if (!isProjection.value) return
+  if (!isProjection.value || projectionMenu.value) return
   touchStartX = e.touches[0].clientX
   touchStartY = e.touches[0].clientY
 }
 
 function onTouchEnd(e) {
-  if (!isProjection.value) return
+  if (!isProjection.value || projectionMenu.value) return
   const dx = e.changedTouches[0].clientX - touchStartX
   const dy = e.changedTouches[0].clientY - touchStartY
   if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 50) {
@@ -521,6 +584,8 @@ function onKeydown(e) {
   if (e.key === 'Escape') {
     if (jumpOpen.value) {
       closeQuickJump()
+    } else if (projectionMenu.value) {
+      closeProjectionMenu()
     } else {
       goBack()
     }
@@ -583,6 +648,7 @@ onMounted(async () => {
   const cfg = await loadSiteConfig(baseUrl)
   siteConfig.value = cfg
   initUserPrefs(cfg)
+  initMasterChannel()
   prefsReady.value = true
   await loadCurrentSong()
 })
@@ -603,6 +669,7 @@ onBeforeUnmount(() => {
     class="score-viewer"
     :class="[`theme-${theme}`, `mode-${mode}`]"
     @click="onStageClick"
+    @contextmenu="onStageContextMenu"
   >
     <header
       v-if="!isProjection"
@@ -803,32 +870,6 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <!-- Subtle top-left back arrow button in projection mode -->
-    <button
-      v-if="isProjection && !endBlackout"
-      type="button"
-      class="projection-back-btn"
-      @click.stop="goBack"
-      title="返回目录 (Esc)"
-      aria-label="返回目录"
-    >
-      <svg
-        class="projection-back-icon"
-        viewBox="0 0 24 24"
-        width="20"
-        height="20"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.9"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M19.5 12H5.5" />
-        <path d="M11.5 6L5.5 12l6 6" />
-      </svg>
-    </button>
-
     <main class="viewer-body" :class="{ 'projection-stage': isProjection }">
       <div v-if="loading" class="state-box">
         <LoadingSpinner>正在加载矢量歌谱...</LoadingSpinner>
@@ -906,6 +947,46 @@ onBeforeUnmount(() => {
       class="blackout-screen"
       aria-label="放映结束黑屏，点击返回目录"
     />
+
+    <!-- Right-click popup menu in projection mode -->
+    <Transition name="proj-menu-fade">
+      <div
+        v-if="isProjection && projectionMenu"
+        class="projection-menu-backdrop"
+        @click.stop="closeProjectionMenu"
+        @contextmenu.prevent.stop="onStageContextMenu"
+      >
+        <div
+          class="ui-modal projection-context-popup"
+          role="dialog"
+          aria-label="投影快捷操作"
+          :style="{ left: `${projectionMenu.x}px`, top: `${projectionMenu.y}px` }"
+          @click.stop
+        >
+          <button
+            type="button"
+            class="ui-btn ui-btn-primary projection-menu-btn"
+            @click="goBack"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M19 12H5" />
+              <path d="m12 19-7-7 7-7" />
+            </svg>
+            <span>返回目录</span>
+          </button>
+        </div>
+      </div>
+    </Transition>
 
     <!-- Quick song-number jump modal -->
     <div v-if="jumpOpen" class="ui-modal-backdrop" @click="closeQuickJump">
@@ -1081,66 +1162,48 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
-.projection-back-btn {
+.projection-menu-backdrop {
   position: fixed;
-  top: 18px;
-  left: 18px;
-  z-index: 35;
-  width: 42px;
-  height: 42px;
-  padding: 0;
-  border-radius: 999px;
-  border: 1px solid var(--ui-proj-back-border);
-  background: var(--ui-proj-back-bg);
-  color: var(--ui-proj-back-color);
-  backdrop-filter: blur(10px) saturate(140%);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
-  box-shadow: var(--ui-proj-back-shadow);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background 0.22s ease,
-    border-color 0.22s ease,
-    color 0.22s ease,
-    box-shadow 0.22s ease,
-    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  inset: 0;
+  z-index: 80;
+  background: transparent;
 }
 
-.projection-back-icon {
-  display: block;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+.projection-context-popup {
+  position: fixed;
+  width: auto;
+  min-width: 136px;
+  padding: 8px;
+  background: var(--ui-select-glass);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  transform-origin: top left;
 }
 
-.projection-back-btn:hover {
-  background: var(--ui-proj-back-hover-bg);
-  border-color: var(--ui-proj-back-hover-border);
-  color: var(--ui-proj-back-hover-color);
-  box-shadow: var(--ui-proj-back-hover-shadow);
+.projection-menu-btn {
+  width: 100%;
+  padding: 0 0.95rem;
 }
 
-.projection-back-btn:hover .projection-back-icon {
-  transform: translateX(-2px);
+.proj-menu-fade-enter-active,
+.proj-menu-fade-leave-active {
+  transition: opacity 0.14s ease;
 }
 
-.projection-back-btn:active {
+.proj-menu-fade-enter-active .projection-context-popup,
+.proj-menu-fade-leave-active .projection-context-popup {
+  transition: transform 0.16s var(--ui-ease), opacity 0.14s ease;
+}
+
+.proj-menu-fade-enter-from,
+.proj-menu-fade-leave-to {
+  opacity: 0;
+}
+
+.proj-menu-fade-enter-from .projection-context-popup,
+.proj-menu-fade-leave-to .projection-context-popup {
+  opacity: 0;
   transform: scale(0.94);
-}
-
-.projection-back-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
-}
-
-@media (max-width: 640px) {
-  .projection-back-btn {
-    top: 12px;
-    left: 12px;
-    width: 38px;
-    height: 38px;
-  }
 }
 
 .song-nav-footer {
@@ -1260,7 +1323,7 @@ onBeforeUnmount(() => {
   }
 
   .viewer-bar,
-  .projection-back-btn,
+  .projection-menu-backdrop,
   .song-nav-footer,
   .blackout-screen,
   .ui-modal-backdrop {

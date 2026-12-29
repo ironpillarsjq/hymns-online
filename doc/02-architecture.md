@@ -31,6 +31,9 @@ flowchart LR
     PREFS["双层配置系统<br/>siteConfig.js + userPrefs.js"]
     TOC["目录页 TocPage.vue"]
     VIEW["阅读/放映页 ScoreViewerPage.vue"]
+    PRES["演讲者控制页 PresenterPage.vue"]
+    STAGE["被控演示页 StagePage.vue"]
+    GUIDE["使用指南页 GuidePage.vue"]
     ENG["纯前端渲染引擎<br/>Jianpu SVG + Bitmap On-Demand"]
   end
 
@@ -54,8 +57,13 @@ flowchart LR
   BMPS --> ENG
   UI --> TOC
   UI --> VIEW
+  UI --> PRES
+  UI --> GUIDE
   PREFS --> TOC
   PREFS --> VIEW
+  PREFS --> PRES
+  PREFS --> STAGE
+  PREFS --> GUIDE
   ClientApp -->|"npm run build:docs"| GHP
 ```
 
@@ -105,6 +113,7 @@ hymns-online/
 │   │   ├── projectionLayout.js      # 投影版大屏排版辅助
 │   │   ├── transpose.js             # 调号与和弦移调器
 │   │   ├── scoreStore.js            # 清单、数据包与位图 URL 按需加载/缓存
+│   │   ├── offlineCache.js          # IndexedDB 浏览器本地离线缓存引擎（矢量/位图分策略）
 │   │   └── DSL_SPEC.md              # 源简谱 DSL 词法规范
 │   ├── components/                  # 业务展示组件
 │   │   ├── JianpuRenderer.vue       # 矢量简谱容器
@@ -112,9 +121,14 @@ hymns-online/
 │   │   ├── PagePreviewBar.vue       # 阅读态左缘悬浮缩略图预览栏
 │   │   ├── FullscreenButton.vue     # 阅读态顶部悬浮全屏圆钮
 │   │   └── LoadingSpinner.vue       # 轻量加载指示器
+│   ├── presenter/
+│   │   └── presenterChannel.js      # 双窗演讲者视图跨窗口同步、唯一主控选举与多屏投放
 │   ├── views/
 │   │   ├── TocPage.vue              # 首页：诗集目录与右侧变形控制台
-│   │   └── ScoreViewerPage.vue      # 详情页：歌谱阅读与沉浸式投影放映
+│   │   ├── ScoreViewerPage.vue      # 详情页：歌谱阅读与单屏沉浸式投影放映
+│   │   ├── PresenterPage.vue        # 演讲者控制页：实时镜像、下一页预览、全页缩略图与遥控
+│   │   ├── StagePage.vue            # 被控演示页：纯受控投影窗（锁死路由、无返回入口）
+│   │   └── GuidePage.vue            # 使用指南页：平台快速上手、快捷键与联系方式
 │   ├── router/index.js              # Hash 路由配置
 │   ├── App.vue                      # 根容器与主题属性同步
 │   └── main.js                      # 入口（按序挂载 tokens -> primitives -> App）
@@ -131,9 +145,12 @@ hymns-online/
 
 | 路径 | 路由名 | 页面组件 | 参数与说明 |
 | :--- | :--- | :--- | :--- |
-| `/#/` | `toc` | `TocPage.vue` | 诗集目录、百首网格、控制台配置 |
+| `/#/` | `toc` | `TocPage.vue` | 诗集目录、百首网格、控制台配置与放映状态条 |
 | `/#/score/:id` | `score` | `ScoreViewerPage.vue` | 歌谱详情；可选 `?mode=regular\|big\|projection` 临时覆盖本次打开模式 |
-| 其余路径 | 重定向 | `TocPage.vue` | 兜底回跳首页 |
+| `/#/presenter/:id` | `presenter` | `PresenterPage.vue` | 演讲者控制页（主窗口）：实时镜像、下一页预览、全页缩略图与演示窗遥控 |
+| `/#/stage` | `stage` | `StagePage.vue` | 被控演示窗口（副窗口）：由主窗口创建并锁死路由，仅受控投影，永不退回主界面 |
+| `/#/guide` | `guide` | `GuidePage.vue` | 平台使用指南、常用快捷键与联系反馈方式 |
+| 其余路径 | 重定向 | `TocPage.vue` | 兜底回跳首页（被控演示窗由路由守卫强制锁定回 `/#/stage`） |
 
 ### 4.2 双层全局配置体系
 
@@ -152,6 +169,7 @@ userPrefs.js（localStorage 键：hymns-online:global-prefs）
 - `activeBookId`：当前选中的诗歌本 ID
 - `layoutMode`：目录布局（`grid` / `list`）
 - `openMode`：默认打开模式（`regular` / `big` / `projection`）
+- `projectionMode`：投影子方式（`fullscreen` 全屏 / `presenter` 演讲者视图，默认 `fullscreen`）
 - `theme`：全局配色主题（`light` / `pink` / `sepia` / `dark` / `projection`）
 - `fontScale`：全局字号缩放（`0.75` – `1.60`）
 - `showChords`：全局和弦开关（`boolean`）

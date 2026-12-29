@@ -12,8 +12,8 @@ const props = defineProps({
   },
   size: {
     type: String,
-    default: 'md', // 'md' | 'sm'
-    validator: (v) => v === 'md' || v === 'sm',
+    default: 'md', // 'lg' | 'md' | 'sm'
+    validator: (v) => v === 'lg' || v === 'md' || v === 'sm',
   },
   variant: {
     type: String,
@@ -89,6 +89,7 @@ let pickTimer = null
 let closeTimer = null
 let listenersAttached = false
 
+const isLg = computed(() => props.size === 'lg')
 const isSm = computed(() => props.size === 'sm')
 const isSegment = computed(() => props.variant === 'segment')
 const isBlock = computed(() =>
@@ -514,7 +515,7 @@ defineExpose({ open, close })
       :class="
         isSegment
           ? ['ui-seg-item', 'ui-select-seg-trigger', { active: Boolean(selectedOption), 'is-morphing': isMounted }]
-          : ['ui-select-trigger', { 'ui-sm': isSm, 'is-morphing': isMounted }]
+          : ['ui-select-trigger', { 'ui-lg': isLg, 'ui-sm': isSm, 'is-morphing': isMounted }]
       "
       @click="toggle"
       @keydown="onTriggerKeydown"
@@ -571,6 +572,7 @@ defineExpose({ open, close })
         :class="[
           'ui-select-capsule',
           {
+            'ui-lg': isLg,
             'ui-sm': isSm,
             'is-expanded': isExpanded,
             'is-closing': isClosing,

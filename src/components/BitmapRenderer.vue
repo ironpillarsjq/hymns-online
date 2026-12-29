@@ -14,6 +14,11 @@
  */
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import LoadingSpinner from './LoadingSpinner.vue'
+import {
+  getCachedBitmapBlob,
+  parseBitmapUrlInfo,
+  saveCachedBitmapBlob,
+} from '@/jianpu/offlineCache.js'
 
 const props = defineProps({
   pages: { type: Array, required: true }, // string[] bitmap URLs
@@ -32,6 +37,7 @@ const containerRef = ref(null)
 // Per-page reactive state arrays
 const pageStatus = ref([]) // 'idle' | 'loading' | 'loaded' | 'error'
 const revealed = ref([]) // boolean[] — ONLY true pages mount <img :src>
+const resolvedSrcs = ref([]) // string[] — cached blob ObjectURL or network URL for visited pages
 const retryTokens = ref([]) // number[] — incremented on explicit retry only
 const prefetchingIdx = ref(-1)
 
@@ -40,6 +46,32 @@ let activePrefetchImg = null
 let activePrefetchIndex = -1
 let observer = null
 let songSessionSeq = 0
+const createdObjectUrls = new Set()
+const activeFetchControllers = new Map() // idx -> AbortController
+
+function abortAllPageFetches() {
+  for (const ctrl of activeFetchControllers.values()) {
+    ctrl.abort()
+  }
+  activeFetchControllers.clear()
+}
+
+function revokeAllObjectUrls() {
+  for (const url of createdObjectUrls) {
+    try {
+      URL.revokeObjectURL(url)
+    } catch {
+      // ignore
+    }
+  }
+  createdObjectUrls.clear()
+}
+
+function registerObjectUrl(blob) {
+  const objUrl = URL.createObjectURL(blob)
+  createdObjectUrls.add(objUrl)
+  return objUrl
+}
 
 function cancelBackgroundPrefetch() {
   if (prefetchTimer) {
@@ -56,17 +88,75 @@ function cancelBackgroundPrefetch() {
   prefetchingIdx.value = -1
 }
 
-function getPageSrc(idx) {
+function getRawPageUrl(idx) {
   const base = props.pages[idx] || ''
   const token = retryTokens.value[idx] || 0
   if (!base || !token) return base
   return `${base}${base.includes('?') ? '&' : '?'}r=${token}`
 }
 
+function getPageSrc(idx) {
+  return resolvedSrcs.value[idx] || ''
+}
+
+/**
+ * Load a visited bitmap page from local IndexedDB cache first; on miss, fetch
+ * from network and persist ONLY this visited page into IndexedDB.
+ * Unvisited pages are never persisted unless user triggers full-book download.
+ */
+async function loadVisitedPage(idx, { forceNetwork = false } = {}) {
+  if (idx < 0 || idx >= props.pages.length) return
+  const session = songSessionSeq
+  const rawUrl = props.pages[idx]
+  if (!rawUrl) return
+
+  // Cancel any stale fetch for this same page
+  const prevCtrl = activeFetchControllers.get(idx)
+  if (prevCtrl) prevCtrl.abort()
+
+  const info = parseBitmapUrlInfo(rawUrl)
+
+  if (!forceNetwork && info) {
+    const cachedBlob = await getCachedBitmapBlob(info.bookId, info.filename)
+    if (session !== songSessionSeq) return
+    if (cachedBlob) {
+      resolvedSrcs.value[idx] = registerObjectUrl(cachedBlob)
+      revealed.value[idx] = true
+      return
+    }
+  }
+
+  const controller = new AbortController()
+  activeFetchControllers.set(idx, controller)
+
+  try {
+    const fetchUrl = getRawPageUrl(idx)
+    const resp = await fetch(fetchUrl, { signal: controller.signal })
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+    const blob = await resp.blob()
+    if (session !== songSessionSeq) return
+    resolvedSrcs.value[idx] = registerObjectUrl(blob)
+    revealed.value[idx] = true
+    if (info) {
+      saveCachedBitmapBlob(info.bookId, info.filename, blob).catch(() => {})
+    }
+  } catch (err) {
+    if (session !== songSessionSeq) return
+    if (err?.name === 'AbortError') return
+    // Direct fallback to <img> network loading (which reports onImgError if offline)
+    resolvedSrcs.value[idx] = getRawPageUrl(idx)
+    revealed.value[idx] = true
+  } finally {
+    if (activeFetchControllers.get(idx) === controller) {
+      activeFetchControllers.delete(idx)
+    }
+  }
+}
+
 function emitReadySummary() {
   const summary = props.pages.map((url, idx) => ({
     kind: 'bitmap',
-    url: getPageSrc(idx),
+    url: resolvedSrcs.value[idx] || url,
     loaded: pageStatus.value[idx] === 'loaded',
     pageNum: idx + 1,
   }))
@@ -83,20 +173,16 @@ function isAnyPrimaryLoading() {
 function activatePage(idx) {
   if (idx < 0 || idx >= props.pages.length) return
   // Switching to a page immediately cancels competing background prefetch
-  if (activePrefetchIndex !== idx) {
-    cancelBackgroundPrefetch()
-  } else {
-    // User jumped to the page we were already prefetching — promote it to active
-    cancelBackgroundPrefetch()
-  }
+  cancelBackgroundPrefetch()
 
-  if (!revealed.value[idx]) {
-    revealed.value[idx] = true
-  }
   if (pageStatus.value[idx] === 'idle' || pageStatus.value[idx] === 'error') {
     pageStatus.value[idx] = 'loading'
+    loadVisitedPage(idx)
   } else if (pageStatus.value[idx] === 'loaded') {
-    // Already cached in memory — schedule next-page prefetch cleanly
+    // Already displayed — ensure visited page is persisted in cache and prefetch next
+    if (!resolvedSrcs.value[idx]) {
+      loadVisitedPage(idx)
+    }
     scheduleNextPagePrefetch(idx)
   }
 }
@@ -118,12 +204,12 @@ function scheduleNextPagePrefetch(completedIdx) {
 
     // In reading scroll mode, automatically reveal Page 2 right after Page 1 displays
     if (props.pageIndex < 0 && nextIdx === 1) {
-      revealed.value[1] = true
-      pageStatus.value[1] = 'loading'
+      activatePage(1)
       return
     }
 
-    // In single-page projection mode (or for next page after scrolled page), prefetch strictly ONE page ahead
+    // In single-page projection mode, lightweight browser-memory prefetch of ONLY next page
+    // (never persisted to IndexedDB until the user actually visits that page)
     const img = new Image()
     if ('fetchPriority' in img) {
       img.fetchPriority = 'low'
@@ -138,8 +224,6 @@ function scheduleNextPagePrefetch(completedIdx) {
       activePrefetchImg = null
       activePrefetchIndex = -1
       prefetchingIdx.value = -1
-      pageStatus.value[nextIdx] = 'loaded'
-      revealed.value[nextIdx] = true
       emitReadySummary()
     }
 
@@ -148,10 +232,9 @@ function scheduleNextPagePrefetch(completedIdx) {
       activePrefetchImg = null
       activePrefetchIndex = -1
       prefetchingIdx.value = -1
-      // Leave status 'idle' so navigating to it will perform a clean foreground load
     }
 
-    img.src = getPageSrc(nextIdx)
+    img.src = getRawPageUrl(nextIdx)
   }, 180)
 }
 
@@ -183,8 +266,10 @@ function onImgError(idx) {
 
 function retryPage(idx) {
   retryTokens.value[idx] = (retryTokens.value[idx] || 0) + 1
-  revealed.value[idx] = true
+  resolvedSrcs.value[idx] = ''
+  revealed.value[idx] = false
   pageStatus.value[idx] = 'loading'
+  loadVisitedPage(idx, { forceNetwork: true })
 }
 
 function setupScrollObserver() {
@@ -206,8 +291,7 @@ function setupScrollObserver() {
         if (pageStatus.value[0] !== 'loaded') continue
         // Only start one foreground scroll load at a time on low bandwidth
         if (isAnyPrimaryLoading()) continue
-        revealed.value[idx] = true
-        pageStatus.value[idx] = 'loading'
+        activatePage(idx)
         break
       }
     },
@@ -223,9 +307,12 @@ function setupScrollObserver() {
 function resetForSong() {
   songSessionSeq++
   cancelBackgroundPrefetch()
+  abortAllPageFetches()
+  revokeAllObjectUrls()
   const n = props.pages.length
   pageStatus.value = Array.from({ length: n }, () => 'idle')
   revealed.value = Array.from({ length: n }, () => false)
+  resolvedSrcs.value = Array.from({ length: n }, () => '')
   retryTokens.value = Array.from({ length: n }, () => 0)
   emitReadySummary()
 
@@ -304,6 +391,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   songSessionSeq++
   cancelBackgroundPrefetch()
+  abortAllPageFetches()
+  revokeAllObjectUrls()
   if (observer) {
     observer.disconnect()
     observer = null
@@ -333,7 +422,7 @@ defineExpose({ scrollToPage })
     >
       <!-- Only mount <img> once this page is explicitly revealed by the sequential loader -->
       <img
-        v-if="revealed[idx]"
+        v-if="revealed[idx] && getPageSrc(idx)"
         :src="getPageSrc(idx)"
         :alt="`${songTitle} 第 ${idx + 1} 页`"
         :fetchpriority="idx === (pageIndex >= 0 ? pageIndex : 0) ? 'high' : 'auto'"

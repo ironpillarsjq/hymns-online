@@ -12,7 +12,7 @@
   # 客户端构建预览：http://127.0.0.1:5179/client-preview/
   ```
 - **核心模块**：
-  - `admin/server.mjs`：HTTP 服务、静态预览挂载（`/scores-static/`、`/jianpu-engine/`、`/client-preview/`）与全部 REST API。
+  - `admin/server.mjs`：HTTP 服务、静态预览挂载（`/scores-static/`、`/jianpu-engine/`、`/config/`、`/client-preview/`）与全部 REST API。
   - `admin/lib/configSchema.mjs`：管理本地设置（`admin/admin-settings.json`）与客户端默认配置（`public/config.json`）。
   - `admin/lib/dbImporter.mjs`：只读扫描 `pu.db` + `books.db` + 本地扫描位图目录，计算**每本诗集、每种模式（常规/大字/投影）及位图的精确字节体积**，并执行单本或全量导出。
   - `admin/lib/resourceStore.mjs`：管理已导出的 `public/scores/` 资产，支持歌曲 CRUD、位图页增删、孤儿文件检测清理与概览统计。

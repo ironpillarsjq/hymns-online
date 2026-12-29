@@ -5,6 +5,7 @@
  */
 
 import { VALID_THEMES, VALID_READING_THEMES } from './themes.js'
+import { getCachedMeta, saveCachedMeta } from '@/jianpu/offlineCache.js'
 
 export const VALID_MODES = ['regular', 'big', 'projection']
 export { VALID_THEMES, VALID_READING_THEMES }
@@ -142,14 +143,17 @@ export async function loadSiteConfig(baseUrl = './') {
   try {
     const resp = await fetch(`${prefix}config.json`, { cache: 'no-cache' })
     if (!resp.ok) {
-      cachedConfig = normalizeSiteConfig(null)
+      const offlineJson = await getCachedMeta('config')
+      cachedConfig = normalizeSiteConfig(offlineJson)
       return cachedConfig
     }
     const json = await resp.json()
+    saveCachedMeta('config', json).catch(() => {})
     cachedConfig = normalizeSiteConfig(json)
     return cachedConfig
   } catch {
-    cachedConfig = normalizeSiteConfig(null)
+    const offlineJson = await getCachedMeta('config')
+    cachedConfig = normalizeSiteConfig(offlineJson)
     return cachedConfig
   }
 }

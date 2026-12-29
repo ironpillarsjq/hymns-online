@@ -14,6 +14,7 @@ const LEGACY_VIEWER_KEY = 'hymns-online:viewer-prefs'
 
 export const VALID_LAYOUTS = ['grid', 'list']
 export const VALID_FORMATS = ['vector', 'bitmap']
+export const VALID_PROJECTION_MODES = ['fullscreen', 'presenter']
 
 function clampFontScale(val, fallback = 1.0) {
   const n = Number(val)
@@ -32,11 +33,13 @@ export function buildDefaultsFromSiteConfig(cfg = DEFAULT_SITE_CONFIG) {
     activeBookId: cfg.toc.defaultBookId,
     layoutMode: cfg.toc.defaultLayoutMode,
     openMode: cfg.toc.defaultOpenMode,
+    projectionMode: 'fullscreen',
     theme: getDefaultTheme(cfg),
     fontScale: cfg.viewer.defaultFontScale,
     showChords: cfg.viewer.defaultShowChords,
     preferredFormat: 'vector',
     bitmapInvertInDark: true,
+    autoCacheVector: true,
   }
 }
 
@@ -102,6 +105,10 @@ function applyPartialPrefs(raw, cfg) {
     ? candidateMode
     : cfg.toc.enabledModes[0]
 
+  userPrefs.projectionMode = VALID_PROJECTION_MODES.includes(src.projectionMode)
+    ? src.projectionMode
+    : defs.projectionMode
+
   userPrefs.theme = VALID_THEMES.includes(src.theme) ? src.theme : defs.theme
   syncDocumentTheme(userPrefs.theme)
   userPrefs.fontScale = clampFontScale(src.fontScale, defs.fontScale)
@@ -114,6 +121,10 @@ function applyPartialPrefs(raw, cfg) {
     typeof src.bitmapInvertInDark === 'boolean'
       ? src.bitmapInvertInDark
       : defs.bitmapInvertInDark
+  userPrefs.autoCacheVector =
+    typeof src.autoCacheVector === 'boolean'
+      ? src.autoCacheVector
+      : defs.autoCacheVector
 }
 
 function loadFromStorage(cfg) {
@@ -164,11 +175,13 @@ export function saveUserPrefs() {
         activeBookId: userPrefs.activeBookId,
         layoutMode: userPrefs.layoutMode,
         openMode: userPrefs.openMode,
+        projectionMode: userPrefs.projectionMode,
         theme: userPrefs.theme,
         fontScale: userPrefs.fontScale,
         showChords: userPrefs.showChords,
         preferredFormat: userPrefs.preferredFormat,
         bitmapInvertInDark: userPrefs.bitmapInvertInDark,
+        autoCacheVector: userPrefs.autoCacheVector,
       })
     )
   } catch {
@@ -190,6 +203,9 @@ export function updateUserPrefs(patch) {
   ) {
     userPrefs.openMode = patch.openMode
   }
+  if (VALID_PROJECTION_MODES.includes(patch.projectionMode)) {
+    userPrefs.projectionMode = patch.projectionMode
+  }
   if (VALID_THEMES.includes(patch.theme)) {
     userPrefs.theme = patch.theme
     syncDocumentTheme(patch.theme)
@@ -206,13 +222,17 @@ export function updateUserPrefs(patch) {
   if (typeof patch.bitmapInvertInDark === 'boolean') {
     userPrefs.bitmapInvertInDark = patch.bitmapInvertInDark
   }
+  if (typeof patch.autoCacheVector === 'boolean') {
+    userPrefs.autoCacheVector = patch.autoCacheVector
+  }
   saveUserPrefs()
 }
 
 export function resetUserPrefs(cfg = activeSiteConfig.value) {
   activeSiteConfig.value = cfg
   const keepBookId = userPrefs.activeBookId
-  applyPartialPrefs({ activeBookId: keepBookId }, cfg)
+  const keepAutoCache = userPrefs.autoCacheVector
+  applyPartialPrefs({ activeBookId: keepBookId, autoCacheVector: keepAutoCache }, cfg)
   saveUserPrefs()
 }
 
@@ -244,6 +264,7 @@ export function useUserPrefs() {
     return (
       userPrefs.layoutMode !== defs.layoutMode ||
       userPrefs.openMode !== defs.openMode ||
+      userPrefs.projectionMode !== defs.projectionMode ||
       userPrefs.theme !== defs.theme ||
       userPrefs.fontScale !== defs.fontScale ||
       userPrefs.showChords !== defs.showChords ||

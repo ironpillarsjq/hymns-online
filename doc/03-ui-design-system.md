@@ -38,7 +38,7 @@
 - **强调与反馈**：`--ui-accent`、`--ui-accent-hover`、`--ui-accent-contrast`、`--ui-accent-soft-bg`、`--ui-accent-soft-border`、`--ui-focus-ring`
 - **文字层级**：`--ui-text-strong`（标题）、`--ui-text`（正文）、`--ui-text-muted`（辅助说明/图标静默态）
 - **表面与边框**：`--ui-surface`、`--ui-surface-subtle`（轨道/次级底色）、`--ui-surface-hover`、`--ui-surface-glass`（毛玻璃）、`--ui-surface-card`、`--ui-border`、`--ui-border-strong`、`--ui-divider`
-- **页面与浮层**：`--ui-canvas-bg`（光晕画布）、`--ui-header-*`（粘性顶栏）、`--ui-card-*` / `--ui-tile-*`（目录网格）、`--ui-modal-*` / `--ui-backdrop`、`--ui-select-*`（变形胶囊下拉）、`--score-bg`（谱纸底色）
+- **页面与浮层**：`--ui-canvas-bg`（光晕画布）、`--ui-header-*`（粘性顶栏）、`--ui-card-*` / `--ui-tile-*`（目录网格）、`--ui-tooltip-*`（磨砂胶囊悬浮提示）、`--ui-modal-*` / `--ui-backdrop`、`--ui-select-*`（变形胶囊下拉）、`--score-bg`（谱纸底色）
 
 ---
 
@@ -46,7 +46,8 @@
 
 | 维度 | Token | 数值 | 应用位置 |
 | :--- | :--- | :--- | :--- |
-| **标准控件高度** | `--ui-ctrl-h-md` | `36px` | 侧栏搜索框、下拉框、常规按钮、主图标按钮 |
+| **大号控件高度** | `--ui-ctrl-h-lg` | `40px` | 控制台主层级钻取行（`.ui-nav-row`）、大号下拉选择器（`<UiSelect size="lg">`）、大号分段器（`.ui-segmented.ui-lg`）与演讲者状态条 |
+| **标准控件高度** | `--ui-ctrl-h-md` | `36px` | 侧栏搜索框、默认下拉框、常规按钮、主图标按钮 |
 | **紧凑控件高度** | `--ui-ctrl-h-sm` | `30px` | 顶栏紧凑按钮、紧凑下拉框、分段项、弹窗按钮 |
 | **小圆角** | `--ui-radius-sm` | `7px` | 紧凑按钮、分段内滑块、小标签 |
 | **中圆角（默认）** | `--ui-radius-md` | `9px` | 常规按钮、输入框、下拉框、分段外轨、图标按钮 |
@@ -80,6 +81,8 @@
 - **标准类名**：`.ui-segmented` + 子项 `.ui-seg-item`（步进器中间值使用 `.ui-seg-val`）
 - **修饰符**：
   - `.is-block`：撑满父容器宽度（用于控制台内各配置项）
+  - `.is-equal`：强制各子项严格等分宽度（`flex: 1 1 0; min-width: 0`，用于项文字长度差异较大或含状态圆点的分段开关，如「全屏 / 演讲者视图」「开启 / 关闭」）
+  - `.ui-lg`：大号高度（总高 `40px` / 内项 `32px`，用于目录控制台一级主控区域与 `.ui-nav-row` 齐平）
   - `.ui-sm`：紧凑高度（`26px` 内项，用于阅读页顶栏）
 - **视觉规范**：浅凹槽外轨（`--ui-surface-subtle`）+ 浮起高亮内项（`--ui-surface` + `--ui-seg-shadow` + `--ui-accent` 文字）。
 - **统一覆盖场景**：打开模式（默认 `常规 / 投影`，支持按配置扩展 `大字`）、配色主题（主显 `白 / 纸 / 幕` + 纯色盘图标分段下拉收纳 `粉 / 夜` 单字主题）、目录布局（`网格 / 列表`）、和弦开关（`开启 / 关闭`）、格式切换（`矢量 / 位图`）、多曲调切换、字号缩放步进（`A- / 100% / A+`）、移调步进（`♭ / 1=E / ♯`）。
@@ -99,14 +102,14 @@
 
 ### 家族四：变形胶囊下拉选择器（1 类统一形态 · 禁用原生 `<select>`）
 
-- **标准组件与类名**：统一使用 [src/components/UiSelect.vue](../src/components/UiSelect.vue)，样式由 `.ui-select-root` / `.ui-select-trigger` / `.ui-select-capsule` / `.ui-select-option` 驱动；支持 `size="md"`（默认，撑满父容器宽，`36px` 高）与 `size="sm"`（紧凑工具栏自适应宽，`30px` 高），并支持 `variant="segment"`（无缝内嵌于 `.ui-segmented` 分段轨道，点击仍变形展开为统一毛玻璃胶囊菜单）、`#placeholder` 纯图标占位槽位（未选中时仅展示矢量图标不显示占位文案与冗余箭头）、`hideMenuHeader`（展开态省略顶部标题栏与分割线、直接紧凑呈现选项列表）与选项色点（`swatch` / `swatchBorder`）。
+- **标准组件与类名**：统一使用 [src/components/UiSelect.vue](../src/components/UiSelect.vue)，样式由 `.ui-select-root` / `.ui-select-trigger` / `.ui-select-capsule` / `.ui-select-option` 驱动；支持 `size="lg"`（`40px` 高，与 `.ui-nav-row` 齐平）、`size="md"`（默认，撑满父容器宽，`36px` 高）与 `size="sm"`（紧凑工具栏自适应宽，`30px` 高），并支持 `variant="segment"`（无缝内嵌于 `.ui-segmented` 分段轨道，点击仍变形展开为统一毛玻璃胶囊菜单）、`#placeholder` 纯图标占位槽位（未选中时仅展示矢量图标不显示占位文案与冗余箭头）、`hideMenuHeader`（展开态省略顶部标题栏与分割线、直接紧凑呈现选项列表）与选项色点（`swatch` / `swatchBorder`）。
 - **视觉与变形动效规范**：
   - **收起态（胶囊药丸）**：全圆角胶囊外形（`--ui-radius-pill`），配柔和层次阴影（`--ui-select-shadow`）与内联 SVG 细线箭头；悬停时边框点亮并微调箭头位移，按压轻微回弹（`scale(0.98)`）。
   - **展开态（胶囊扩大变形）**：通过 `<Teleport to="body">` 在触发胶囊的原坐标无缝接管，以全局统一缓动曲线（`0.34s var(--ui-ease)`）同步平滑放大宽高、圆角（过渡为 `20px` / `16px` 圆角毛玻璃胶囊卡片，`--ui-select-glass` + `backdrop-filter: blur(20px)` + `--ui-select-open-shadow`），同时横幅轻微外扩呼吸；顶部箭头顺滑旋转 `180°`，细分割线自中心展开，各胶囊选项按索引依次交错浮现（stagger `22ms`），选中项呈柔和主题色胶囊高亮并弹出矢量勾选图标；靠近视口底部时自动向上方展开避免裁切。
   - **选中收起态（胶囊平滑收缩）**：点击选项后给予短暂勾选确认微拍（`85ms`），随后选项轻快淡出上收、箭头回旋 `0°`，外框按新标签对应的目标触发胶囊尺寸平滑收缩回原位（`0.26s`），实现“胶囊扩大 → 选中 → 收缩复原”的连续空间动效。
   - **无障碍与键盘**：完整支持 `combobox` / `listbox` / `option` 语义、`↑`/`↓`/`Home`/`End`/`Enter`/`Space` 选择与 `Esc` 优先收起（拦截冒泡不误触外层面板关闭），并遵循 `prefers-reduced-motion`。
   - **主题令牌**：全部依赖 `--ui-select-glass`、`--ui-select-shadow`、`--ui-select-open-shadow`、`--ui-select-divider` 等语义变量，完整适配 `白 / 粉 / 纸 / 夜 / 幕` 五套主题。
-- **统一覆盖场景**：目录控制台诗歌本切换下拉框（`size="md"`）、阅读页歌词段落高亮下拉框（`size="sm"`）、配色主题扩展主题纯图标无标题下拉选择器（`variant="segment"` + `#placeholder` + `hide-menu-header`），以及后续全站任意下拉选择场景。**严禁在业务页面直接使用浏览器原生 `<select>`**。
+- **统一覆盖场景**：目录控制台诗歌本切换下拉框（`size="lg"`）、阅读页歌词段落高亮下拉框（`size="sm"`）、配色主题扩展主题纯图标无标题下拉选择器（`variant="segment"` + `#placeholder` + `hide-menu-header`），以及后续全站任意下拉选择场景。**严禁在业务页面直接使用浏览器原生 `<select>`**。
 
 ---
 
@@ -122,7 +125,7 @@
 
 - **标准类名**：`.ui-nav-row` + 内部槽位 `.ui-nav-row-main`（`.ui-nav-row-icon` + `.ui-nav-row-label`）与 `.ui-nav-row-meta`（可选 `.ui-nav-row-dot` + 摘要文字 + `.ui-nav-row-chevron`）
 - **视觉规范**：
-  - 最小高度 `40px`、圆角 `--ui-radius-md`（`9px`）、表面底色 `--ui-surface` + `1px` `--ui-border`；悬浮时切至 `--ui-surface-hover` 与 `--ui-accent-soft-border`，右侧箭头轻微右移 `2px`。
+  - 最小高度 `--ui-ctrl-h-lg`（`40px`）、圆角 `--ui-radius-md`（`9px`）、表面底色 `--ui-surface` + `1px` `--ui-border`；悬浮时切至 `--ui-surface-hover` 与 `--ui-accent-soft-border`，右侧箭头轻微右移 `2px`。
   - 左侧放置极简矢量图标与 2–4 字短标签；右侧放置右箭头（必要时可按需附带状态摘要或强调色圆点）。
 - **统一覆盖场景**：目录控制台第一层通往二级「显示设置」页面的水平滑入入口，以及后续任意多层级设置钻取入口。
 
